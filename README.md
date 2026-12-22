@@ -5,6 +5,8 @@ Randomizer przedmiotów, wrogów, bossów i mgieł do **Dark Souls Remastered** 
 
 ### [⬇ Pobierz DS1-Randomizer.exe](../../releases/latest/download/DS1-Randomizer.exe)
 
+**[Strona projektu](https://larpclient.github.io/ds1-randomizer/)**
+
 > Wersja wczesna. Pliki są sprawdzane automatycznymi testami, ale nie każda walka i nie każda
 > kombinacja opcji została przegrana w grze. Jeśli coś się posypie, [zgłoś to](../../issues) z seedem.
 

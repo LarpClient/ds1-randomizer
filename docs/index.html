@@ -1,0 +1,142 @@
+<!doctype html>
+<html lang="pl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Larp Randomizer do Dark Souls Remastered</title>
+  <meta name="description" content="Randomizer przedmiotów, wrogów, bossów i mgieł do Dark Souls Remastered. Jeden plik exe.">
+  <meta name="theme-color" content="#090706">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@500;700;900&family=EB+Garamond:ital,wght@0,400;0,600;1,400&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="style.css">
+  <script type="importmap">
+  {
+    "imports": {
+      "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+      "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+    }
+  }
+  </script>
+  <script type="module" src="scene.js"></script>
+  <script defer src="page.js"></script>
+</head>
+<body>
+  <canvas id="scene" aria-hidden="true"></canvas>
+  <div class="vignette" aria-hidden="true"></div>
+  <div class="progress" aria-hidden="true"><i></i></div>
+
+  <header class="top">
+    <a href="#start" class="brand">Larp Randomizer</a>
+    <nav>
+      <a href="#przedmioty">Przedmioty</a>
+      <a href="#bossowie">Bossowie</a>
+      <a href="#mgly">Mgły</a>
+      <a href="#pobierz">Pobierz</a>
+      <a href="https://github.com/LarpClient/ds1-randomizer">GitHub</a>
+    </nav>
+  </header>
+
+  <main>
+    <section id="start" class="hero" data-station="0">
+      <div class="panel center">
+        <p class="kicker">Dark Souls Remastered</p>
+        <h1><span>Nic nie leży</span><span>tam, gdzie leżało</span></h1>
+        <p class="lead">Randomizer przedmiotów, wrogów, bossów i mgieł. Jeden plik, jeden przycisk, nowa gra.</p>
+        <div class="actions">
+          <a class="btn primary" href="https://github.com/LarpClient/ds1-randomizer/releases/latest/download/DS1-Randomizer.exe">Pobierz exe</a>
+          <a class="btn" href="#przedmioty">Zejdź niżej</a>
+        </div>
+        <p class="hint">Windows · Steam · 7 MB · bez instalacji</p>
+      </div>
+    </section>
+
+    <section id="przedmioty" data-station="1">
+      <div class="panel left">
+        <p class="kicker">I. Łupy</p>
+        <h2>Każda skrzynia to loteria</h2>
+        <p>Znajdźki, nagrody, sklepy i klucze zmieniają miejsca. Klasy zaczynają z losowym orężem, a logika pilnuje, żeby grę dało się przejść.</p>
+        <ul>
+          <li>Klucze na miejscu, między sobą albo gdziekolwiek</li>
+          <li>Losowe klasy, czary i starting gifty</li>
+          <li>Broń wypadająca od razu z plusem</li>
+          <li>Brak wymagań, light roll, niezniszczalny oręż</li>
+        </ul>
+      </div>
+    </section>
+
+    <section id="wrogowie" data-station="2">
+      <div class="panel right">
+        <p class="kicker">II. Potwory</p>
+        <h2>Nie ufaj żadnemu korytarzowi</h2>
+        <p>Zwykli przeciwnicy przychodzą z całej gry. Skalowanie dobiera ich z obszarów o podobnej trudności, a duzi nie pchają się w ciasne przejścia.</p>
+        <ul>
+          <li>Zwykli mieszają się tylko ze zwykłymi</li>
+          <li>Czarna lista wrogów, których masz dość</li>
+          <li>Także mieszkańcy DLC</li>
+        </ul>
+      </div>
+    </section>
+
+    <section id="bossowie" data-station="3">
+      <div class="panel left">
+        <p class="kicker">III. Panowie aren</p>
+        <h2>Kto dziś czeka za mgłą?</h2>
+        <p>Do 25 walk zamienia się arenami, z atakami i imieniem na pasku życia. Sprawdź, jak mógłby wyglądać twój początek:</p>
+        <div class="roll">
+          <dl id="rolls">
+            <div><dt>Azyl</dt><dd>Asylum Demon</dd></div>
+            <div><dt>Most w Burgu</dt><dd>Taurus Demon</dd></div>
+            <div><dt>Sen's Fortress</dt><dd>Iron Golem</dd></div>
+            <div><dt>Piec Pierwszego Płomienia</dt><dd>Gwyn</dd></div>
+          </dl>
+          <button type="button" class="btn" id="roll">Rzuć kośćmi</button>
+        </div>
+      </div>
+    </section>
+
+    <section id="mgly" data-station="4">
+      <div class="panel right">
+        <p class="kicker">IV. Mgła</p>
+        <h2>Wejdź i zobacz, gdzie wyjdziesz</h2>
+        <p>Białe mgły łączą się w pary. Przechodzisz przez jedną i wynurzasz się przy drugiej, na drugim końcu świata. Bezpiecznik dba, żebyś nie utknął.</p>
+      </div>
+    </section>
+
+    <section id="narzedzia" class="tools" data-station="5">
+      <div class="panel wide">
+        <p class="kicker">V. Ekwipunek</p>
+        <h2>Wszystko pod ręką</h2>
+        <div class="cards">
+          <article><h3>Tracker w grze</h3><p>Nakładka sama odhacza pokonanych bossów i znalezione klucze.</p></article>
+          <article><h3>Seedy i kody</h3><p>Wyślij kumplowi jeden napis i grajcie w to samo.</p></article>
+          <article><h3>Kopie save'ów</h3><p>Przed każdą randomizacją zapis trafia w bezpieczne miejsce.</p></article>
+          <article><h3>Podpowiedzi</h3><p>Zgubiłeś klucz? Najpierw obszar, dokładne miejsce dopiero na życzenie.</p></article>
+        </div>
+        <div class="shots">
+          <figure><img src="items.png" alt="Okno randomizera z opcjami przedmiotów" loading="lazy" width="940" height="900"><figcaption>Przedmioty i klasy</figcaption></figure>
+          <figure><img src="enemies.png" alt="Okno randomizera z opcjami wrogów i bossów" loading="lazy" width="940" height="900"><figcaption>Wrogowie i bossowie</figcaption></figure>
+        </div>
+      </div>
+    </section>
+
+    <section id="pobierz" class="final" data-station="6">
+      <div class="panel center">
+        <p class="kicker">Rozpal ognisko</p>
+        <h2>Trzy kroki i grasz</h2>
+        <ol class="steps">
+          <li><b>Pobierz</b><span>jeden plik exe</span></li>
+          <li><b>Randomizuj</b><span>preset albo własne opcje</span></li>
+          <li><b>Graj</b><span>nowa postać, tryb offline</span></li>
+        </ol>
+        <div class="actions">
+          <a class="btn primary" href="https://github.com/LarpClient/ds1-randomizer/releases/latest/download/DS1-Randomizer.exe">Pobierz exe</a>
+          <a class="btn" href="https://github.com/LarpClient/ds1-randomizer">Kod na GitHubie</a>
+        </div>
+        <p class="hint">Wersja wczesna. Graj tylko offline, bo za zmienione pliki grozi ban. Potrzebujesz własnej kopii gry.</p>
+        <p class="legal">Nieoficjalny projekt fanowski, niezwiązany z FromSoftware ani Bandai Namco. Postacie 3D na tej stronie są oryginalne.</p>
+      </div>
+    </section>
+  </main>
+</body>
+</html>
