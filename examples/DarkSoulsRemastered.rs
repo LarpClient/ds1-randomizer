@@ -1,5 +1,6 @@
 //! Udawana gra do testów trackera: ten sam wzorzec w pamięci, własne okno.
-//! Polecenia na wejściu: `bit <przesunięcie> <maska>`, `menu`, `load`, `quit`.
+//! Polecenia na wejściu: `bit <przesunięcie> <maska>`, `unbit <przesunięcie> <maska>`,
+//! `deaths <n>`, `time <ms>`, `player <0|1>`, `menu`, `load`, `quit`.
 //! `--seconds N` zamyka po N sekundach, `--top` trzyma okno nad innymi.
 #![allow(non_snake_case)]
 
@@ -10,6 +11,26 @@ static mut CODE: [u8; 18] = [
     0x48, 0x8B, 0x0D, 0, 0, 0, 0, 0x99, 0x33, 0xC2, 0x45, 0x33, 0xC0, 0x2B, 0xC2, 0x8D, 0x50, 0xF6,
 ];
 static mut POINTER: u64 = 0;
+// Wzorce licznika: dane gry (śmierci, czas) i świat postaci (czy gracz jest wczytany).
+static mut DATA_CODE: [u8; 20] = [0x48, 0x8B, 0x05, 0, 0, 0, 0, 0x48, 0x85, 0xC0, 0x74, 0x05, 0xF3, 0x0F, 0x58, 0x80, 0xAC, 0, 0, 0];
+static mut DATA: u64 = 0;
+static mut WORLD_CODE: [u8; 33] = [
+    0x48, 0x8B, 0x05, 0, 0, 0, 0, 0x48, 0x8B, 0x48, 0x68, 0x48, 0x85, 0xC9, 0x0F, 0x84, 1, 2, 3, 4, 0x48, 0x39, 0x5E, 0x10,
+    0x0F, 0x84, 1, 2, 3, 4, 0x48, 0, 0,
+];
+static mut WORLD: u64 = 0;
+
+/// Wpisuje w instrukcję `mov rax,[rip+x]` adres zmiennej.
+unsafe fn aim(code: *mut u8, target: *const u64) {
+    let displacement = (target as i64 - (code as i64 + 7)) as i32;
+    // SAFETY: kod ma co najmniej 7 bajtów.
+    unsafe {
+        for (i, b) in displacement.to_le_bytes().into_iter().enumerate() {
+            code.add(3 + i).write_volatile(b);
+        }
+        std::hint::black_box(code.read_volatile());
+    }
+}
 
 #[repr(C)]
 struct Message {
@@ -47,6 +68,18 @@ fn main() {
         }
         std::hint::black_box(code.read_volatile());
     }
+    let data: &'static mut [u32] = Box::leak(vec![0u32; 0x100 / 4].into_boxed_slice());
+    let world: &'static mut [u64] = Box::leak(vec![0u64; 0x80 / 8].into_boxed_slice());
+    world[0x68 / 8] = 1;
+    let data_at = data.as_mut_ptr() as usize;
+    let player_at = &mut world[0x68 / 8] as *mut u64 as usize;
+    // SAFETY: jak wyżej, statyczne dane zapisane raz przed czytaniem.
+    unsafe {
+        DATA = data_at as u64;
+        WORLD = world.as_ptr() as u64;
+        aim(addr_of_mut!(DATA_CODE) as *mut u8, addr_of!(DATA));
+        aim(addr_of_mut!(WORLD_CODE) as *mut u8, addr_of!(WORLD));
+    }
 
     let args: Vec<String> = std::env::args().collect();
     if let Some(seconds) = args.iter().position(|a| a == "--seconds").and_then(|i| args[i + 1].parse().ok()) {
@@ -72,6 +105,15 @@ fn main() {
                         let word = (flags_at as *mut u32).add(offset / 4);
                         word.write_volatile(word.read_volatile() | mask);
                     }
+                    "unbit" => {
+                        let (offset, mask): (usize, u32) = (words[1].parse().unwrap(), words[2].parse().unwrap());
+                        assert!(offset / 4 < count);
+                        let word = (flags_at as *mut u32).add(offset / 4);
+                        word.write_volatile(word.read_volatile() & !mask);
+                    }
+                    "deaths" => ((data_at + 0x98) as *mut u32).write_volatile(words[1].parse().unwrap()),
+                    "time" => ((data_at + 0xA4) as *mut u32).write_volatile(words[1].parse().unwrap()),
+                    "player" => (player_at as *mut u64).write_volatile(words[1].parse().unwrap()),
                     "menu" => (holder_at as *mut u64).write_volatile(0),
                     "load" => (holder_at as *mut u64).write_volatile(flags_at as u64),
                     "quit" => std::process::exit(0),

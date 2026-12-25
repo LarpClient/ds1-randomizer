@@ -42,6 +42,10 @@ pub struct Settings {
     pub loot: bool,
     pub drops: bool,
     pub shops: bool,
+    /// Sklepy dostają losowy towar w losowych cenach.
+    pub shop_random: bool,
+    /// Dusze bossów dają inne bronie.
+    pub soul_trade: bool,
     pub keys: KeyMode,
     pub upgraded: bool,
     pub upgrade_chance: u32,
@@ -94,6 +98,8 @@ impl Default for Settings {
             loot: true,
             drops: false,
             shops: true,
+            shop_random: false,
+            soul_trade: false,
             keys: KeyMode::Off,
             upgraded: false,
             upgrade_chance: 30,
@@ -184,6 +190,12 @@ pub struct Output {
     pub moves: BTreeSet<crate::sfx::Move>,
     pub bosses: Vec<String>,
     pub fogs: Vec<String>,
+    /// Która dusza bossa daje którą broń.
+    pub souls: Vec<String>,
+    /// (rodzaj wroga, co z niego wypada)
+    pub drop_table: Vec<(String, Vec<String>)>,
+    /// (model, parametry) wrogów, gdy dropy są losowane.
+    droppers: BTreeSet<(String, i32)>,
 }
 
 /// Plik w wersji oryginalnej.
@@ -285,11 +297,20 @@ pub fn generate(s: &Settings) -> Result<Output> {
                 gifts(s, &mut p, &names, &mut out)?;
             }
             items(s, &game, &mut p, &names, &mut out)?;
-            if s.shops {
+            if s.shops && s.shop_random {
+                random_shops(s, &mut p, &names, &mut out)?;
+            } else if s.shops {
                 shops(s, &mut p, &mut out)?;
+            }
+            if s.soul_trade {
+                souls(s, &mut p, &names, &mut out)?;
             }
             if !s.banned_weapons.is_empty() {
                 ban_weapons(s, &mut p, &names, &mut out)?;
+            }
+            // Na końcu, żeby tabelka pokazywała to, co naprawdę trafi do gry.
+            if s.drops {
+                drop_table(&p, &names, &mut out)?;
             }
         }
         if s.bosses {
@@ -459,7 +480,8 @@ struct Loc {
 struct Sources {
     /// lot -> mapa skarbu (puste dla nagród ze skryptów)
     lots: BTreeMap<i32, Option<String>>,
-    npcs: BTreeSet<i32>,
+    /// (model, parametry) wrogów stojących na mapach.
+    npcs: BTreeSet<(String, i32)>,
 }
 
 /// Loty startowe klas w Azylu.
@@ -484,7 +506,7 @@ fn sources(game: &Path, p: &Params, dlc: bool) -> Result<Sources> {
         for l in msb::treasure_lots(&d) {
             treasure.insert(l, name[..6].to_string());
         }
-        npcs.extend(msb::enemies(&d).iter().map(|e| e.npc));
+        npcs.extend(msb::enemies(&d).into_iter().map(|e| (e.model, e.npc)));
     }
     for (&l, map) in &treasure {
         // Gra przyznaje też kolejne wiersze zaraz po tym ze skarbu.
@@ -523,7 +545,7 @@ fn items(s: &Settings, game: &Path, p: &mut Params, names: &Names, out: &mut Out
     // Przedmioty z pojedynczymi flagami (znajdźki, nagrody, unikalne dropy).
     let mut lots = src.lots.clone();
     let mut repeat = BTreeSet::new();
-    for &npc in &src.npcs {
+    for &(_, npc) in &src.npcs {
         for i in 1..=6 {
             let Ok(l) = p.get("NpcParam", npc, &format!("itemLotId_{i}")) else { continue };
             if l <= 0 || !p.table(LOT)?.rows.contains_key(&l) {
@@ -645,12 +667,26 @@ fn items(s: &Settings, game: &Path, p: &mut Params, names: &Names, out: &mut Out
     if s.drops {
         let mut rng = Rng::new(&s.seed, "drops");
         let rows: Vec<i32> = repeat.into_iter().collect();
-        let mut contents = rows.iter().map(|&r| read_content(p, r)).collect::<Result<Vec<_>>>()?;
+        let before = rows.iter().map(|&r| read_content(p, r)).collect::<Result<Vec<_>>>()?;
+        let mut contents = before.clone();
         rng.shuffle(&mut contents);
+        // Gdzie po tasowaniu wypada to samo, zamieniamy z kimś, komu to nie szkodzi.
+        for i in 0..rows.len() {
+            if main_item(&contents[i]) != main_item(&before[i]) {
+                continue;
+            }
+            let other = (0..rows.len()).find(|&j| {
+                main_item(&contents[j]) != main_item(&before[i]) && main_item(&contents[i]) != main_item(&before[j])
+            });
+            if let Some(j) = other {
+                contents.swap(i, j);
+            }
+        }
         for (&r, c) in rows.iter().zip(&contents) {
             write_content(p, r, c)?;
         }
         out.summary.push(t!("Dropy wrogów potasowane: {n}", "Enemy drops shuffled: {n}", n = rows.len()));
+        out.droppers = src.npcs;
     }
     Ok(())
 }
@@ -671,7 +707,140 @@ fn upgrade(s: &Settings, p: &Params, names: &Names, c: &mut Content, rng: &mut R
     }
 }
 
+/// Co wypada z którego rodzaju zwykłych wrogów, z szansami.
+fn drop_table(p: &Params, names: &Names, out: &mut Output) -> Result<()> {
+    let mut table: BTreeMap<&str, BTreeSet<String>> = BTreeMap::new();
+    for (model, npc) in &out.droppers {
+        let Some(&(_, enemy)) = crate::enemies::NAMES.iter().find(|e| e.0 == model) else { continue };
+        for i in 1..=6 {
+            let Ok(lot) = p.get("NpcParam", *npc, &format!("itemLotId_{i}")) else { continue };
+            if lot <= 0 || !p.table(LOT)?.rows.contains_key(&lot) || p.get(LOT, lot, "getItemFlagId")? >= 0 {
+                continue;
+            }
+            let c = read_content(p, lot)?;
+            let total: i32 = (0..8).map(|s| c[s * 7 + 3].max(0)).sum();
+            for s in 0..8 {
+                let (id, cat, points) = (c[s * 7], c[s * 7 + 1], c[s * 7 + 3]);
+                if id > 0 && points > 0 && total > 0 {
+                    let chance = points as f64 * 100.0 / total as f64;
+                    let chance = if chance < 1.0 { "<1".to_string() } else { format!("{chance:.0}") };
+                    table.entry(tr(enemy)).or_default().insert(format!("{} ({chance}%)", item_name(names, cat, id)));
+                }
+            }
+        }
+    }
+    out.drop_table = table.into_iter().map(|(e, items)| (e.to_string(), items.into_iter().collect())).collect();
+    let _ = writeln!(out.spoiler, "\n== {} ==", tr("Kto co daje"));
+    for (enemy, items) in &out.drop_table {
+        let _ = writeln!(out.spoiler, "{enemy}: {}", items.join(", "));
+    }
+    Ok(())
+}
+
+// ---------------------------------------------------------------- dusze bossów
+
+/// Przepisy u Giant Blacksmitha: zestaw materiałów -> dusza. Tasujemy dusze,
+/// więc ta sama dusza daje inną broń.
+fn souls(s: &Settings, p: &mut Params, names: &Names, out: &mut Output) -> Result<()> {
+    const SETS: &str = "EquipMtrlSetParam";
+    const SOULS: std::ops::RangeInclusive<i32> = 700..=711;
+    let mut sets = Vec::new();
+    let mut before = Vec::new();
+    for row in p.rows(SETS)? {
+        let soul = p.get(SETS, row, "materialId01")?;
+        // 709-711 to dusze z DLC.
+        if SOULS.contains(&soul) && (s.dlc_items || soul < 709) {
+            sets.push(row);
+            before.push(soul);
+        }
+    }
+    let mut rng = Rng::new(&s.seed, "souls");
+    let mut after = before.clone();
+    for _ in 0..200 {
+        rng.shuffle(&mut after);
+        if after.iter().zip(&before).all(|(a, b)| a != b) {
+            break;
+        }
+    }
+    let _ = writeln!(out.spoiler, "\n== {} ==", tr("Dusze bossów: co z której zrobisz"));
+    for (&row, &soul) in sets.iter().zip(&after) {
+        p.set(SETS, row, "materialId01", soul as f64)?;
+        let mut made = BTreeSet::new();
+        for w in p.rows(WEP)? {
+            if p.get(WEP, w, "materialSetId")? == row
+                && let Some(n) = names.weapon.get(&(w - w % 1000)).or_else(|| names.weapon.get(&w))
+            {
+                made.insert(n.as_str());
+            }
+        }
+        if made.is_empty() {
+            continue;
+        }
+        let line = format!("{} -> {}", item_name(names, CAT_GOODS, soul), made.into_iter().collect::<Vec<_>>().join(", "));
+        let _ = writeln!(out.spoiler, "{line}");
+        out.souls.push(line);
+    }
+    out.souls.sort();
+    out.summary.push(t!("Wymiany dusz bossów: {n}", "Boss soul trades: {n}", n = out.souls.len()));
+    Ok(())
+}
+
 // ---------------------------------------------------------------- sklepy
+
+/// Rzeczy, bez których trudno grać: naprawa, powrót do ogniska i materiały.
+const ESSENTIALS: [i32; 6] = [280, 330, 1000, 1010, 1020, 1130];
+/// Zwykłe przedmioty, które mogą się trafić w losowym sklepie.
+const WARES: [i32; 31] = [
+    240, 260, 270, 271, 272, 274, 275, 290, 291, 292, 293, 294, 296, 297, 310, 311, 312, 313, 370,
+    380, 401, 402, 403, 404, 405, 406, 407, 408, 409, 500, 501,
+];
+
+/// Losowy towar (kategoria sklepu, id) i cena w duszach.
+fn random_shops(s: &Settings, p: &mut Params, names: &Names, out: &mut Output) -> Result<()> {
+    const S: &str = "ShopLineupParam";
+    let mut rng = Rng::new(&s.seed, "shop-random");
+    let banned = banned_weapons(s, names);
+    let mut weapons: Vec<i32> =
+        weapon_list(names).into_iter().map(|w| w.0).filter(|w| !banned.contains(w) && p.tables[WEP].rows.contains_key(w)).collect();
+    let mut armor: Vec<i32> =
+        p.rows(ARMOR)?.into_iter().filter(|a| (10_000..900_000).contains(a) && a % 1000 == 0 && names.protector.contains_key(a)).collect();
+    let mut rings: Vec<i32> = p
+        .rows("EquipParamAccessory")?
+        .into_iter()
+        .filter(|&r| r != 138 && r != 139 && !is_fixed(names, CAT_RING, r) && names.accessory.contains_key(&r))
+        .collect();
+    let wares: Vec<i32> = WARES.into_iter().filter(|g| names.goods.contains_key(g)).collect();
+    for list in [&mut weapons, &mut armor, &mut rings] {
+        rng.shuffle(list);
+    }
+    let mut n = 0;
+    for r in p.rows(S)? {
+        let (kind, id) = (p.get(S, r, "equipType")?, p.get(S, r, "equipId")?);
+        let ammo = kind == 0 && id >= 2_000_000;
+        // Klucze, czary i przedmioty przymierzy zostają u swoich kupców.
+        let goods = kind == 3 && (ESSENTIALS.contains(&id) || (2000..6000).contains(&id) || (100..120).contains(&id) || id == 385);
+        if !(0..=3).contains(&kind) || ammo || goods {
+            continue;
+        }
+        // Broń, zbroja i pierścień pojawiają się w sklepach tylko raz.
+        let (kind, id, price) = match rng.below(10) {
+            0..=1 => (0, weapons.pop(), 300 + rng.below(78) * 100),
+            2..=3 => (1, armor.pop(), 300 + rng.below(58) * 100),
+            4 => (2, rings.pop(), 1000 + rng.below(111) * 100),
+            _ => (3, rng.pick(&wares), 50 + rng.below(60) * 50),
+        };
+        let (kind, id) = match id {
+            Some(id) => (kind, id),
+            None => (3, rng.pick(&wares).context("brak towarów do sklepu")?),
+        };
+        p.set(S, r, "equipType", kind as f64)?;
+        p.set(S, r, "equipId", id as f64)?;
+        p.set(S, r, "value", price as f64)?;
+        n += 1;
+    }
+    out.summary.push(t!("Losowe towary w sklepach: {n}", "Random shop goods: {n}"));
+    Ok(())
+}
 
 fn shops(s: &Settings, p: &mut Params, out: &mut Output) -> Result<()> {
     const S: &str = "ShopLineupParam";

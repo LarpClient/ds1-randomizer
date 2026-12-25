@@ -34,6 +34,10 @@ Randomizer przedmiotów, wrogów, bossów i mgieł do **Dark Souls Remastered** 
 - Klucze: na miejscu, tylko między sobą albo gdziekolwiek
 - Losowy ekwipunek klas, czary startowe i starting gifty
 - Bronie wypadające od razu z ulepszeniem
+- Losowy asortyment i ceny w sklepach (strzały i naprawa zostają)
+- Losowe dusze bossów: z duszy zrobisz inną broń
+- Tabelka „Kto co daje” przy losowych dropach
+- Licznik śmierci i czasów walk z bossami na nakładce, z podsumowaniem po Gwynie (do włączenia w zakładce WIĘCEJ; licznik jeszcze niesprawdzony w prawdziwej grze)
 
 **Wrogowie i bossowie**
 - Zwykli wrogowie z całej gry albo tylko z tej samej mapy
@@ -91,6 +95,7 @@ cargo run --release --example verify_extras -- <gra> <folder>
 cargo run --release --example verify_fuzz -- <gra> <folder> 40
 cargo build --release --example DarkSoulsRemastered
 cargo run --release --example verify_tracker -- <gra>
+cargo run --release --example verify_loot -- <gra>
 ```
 
 ## Podziękowania

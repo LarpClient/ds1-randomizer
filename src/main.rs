@@ -4,7 +4,7 @@ mod overlay;
 
 use ds1_randomizer::extras::{self, Prefs};
 use ds1_randomizer::lang::{self, tr};
-use ds1_randomizer::{bosses::BOSSES, enemies, game::Names, path, randomizer::*, t, tools, update, win};
+use ds1_randomizer::{bosses::BOSSES, counter, enemies, game::Names, path, randomizer::*, t, tools, update, win};
 use eframe::egui::{self, Align2, Color32, CornerRadius, FontFamily, FontId, Rect, RichText, Sense, Stroke, Ui, pos2, vec2};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -49,6 +49,9 @@ struct App {
     revealed: BTreeSet<usize>,
     code: String,
     ban_filter: String,
+    drop_filter: String,
+    /// Stan licznika czytany z pliku nakładki.
+    run: counter::Run,
     weapons: Option<Vec<(i32, String)>>,
     /// Drugie kliknięcie potwierdza uruchomienie albo przywrócenie save'a.
     /// Opcje, przy których ostrzegliśmy; drugi klik GRAJ liczy się tylko dla nich.
@@ -100,6 +103,10 @@ fn prefs_path() -> PathBuf {
 
 fn history_path() -> PathBuf {
     settings_path().with_file_name("historia.json")
+}
+
+fn counter_path() -> PathBuf {
+    settings_path().with_file_name("licznik.json")
 }
 
 fn load_presets() -> BTreeMap<String, Settings> {
@@ -256,8 +263,11 @@ fn help_text(title: &str) -> &'static str {
     match title {
         "Item Randomizer" => "Włącza całą zakładkę. Wyłączony: przedmioty, klasy i gifty zostają oryginalne (ułatwienia nadal działają).",
         "Znajdźki i nagrody" => "Tasuje to, co leży w świecie i wypada z bossów. Nic nie ginie, zmienia się tylko miejsce.",
-        "Dropy ze zwykłych wrogów" => "Zmienia, co wypada z wrogów, których można zabijać w kółko.",
+        "Dropy ze zwykłych wrogów" => "Każdy rodzaj wroga zrzuca co innego niż zwykle. Po kliknięciu Podgląd zobaczysz tabelkę „Kto co daje”.",
         "Sklepy" => "Towary kupców mieszają się między sobą razem z cenami. Strzały i klucze zostają.",
+        "Losowy asortyment i ceny" => "Zamiast mieszać towary, sklepy dostają losowe bronie, zbroje, pierścienie i przedmioty w losowych cenach. Strzały, bełty, Repair Powder, skrzynki kowalskie, klucze, czary i tytanit zostają tam, gdzie były.",
+        "Losowe dusze bossów" => "Przepisy u Giant Blacksmitha zamieniają się duszami. W grze kuźnia pokaże, której duszy teraz trzeba, a tabelka jest po kliknięciu Podgląd.",
+        "Licznik w grze" => "Mała, półprzezroczysta linijka w rogu: ile razy zginąłeś, a w walce z bossem jej czas i numer próby. F8 pokazuje listę, F9 przenosi w inny róg. Po Gwynie wyskakuje podsumowanie. Działa razem z trackerem (przycisk Tracker albo GRAJ).",
         "Ulepszone bronie" => "Przeniesiona broń może mieć już +1, +2 i więcej. Szansę i maksimum ustawiasz suwakami.",
         "Na swoim miejscu" => "Klucze nie są losowane.",
         "Tylko między sobą" => "Klucz może trafić tylko tam, gdzie w oryginale leżał jakiś klucz.",
@@ -493,6 +503,10 @@ impl App {
                 toggle(ui, &mut s.loot, "Znajdźki i nagrody", "Skrzynie, zwłoki i łupy z bossów");
                 toggle(ui, &mut s.drops, "Dropy ze zwykłych wrogów", "To, co wypada wielokrotnie");
                 toggle(ui, &mut s.shops, "Sklepy", "Towary zamieniają się między kupcami");
+                ui.add_enabled_ui(s.shops, |ui| {
+                    toggle(ui, &mut s.shop_random, "Losowy asortyment i ceny", "Nowe towary; strzały i naprawa zostają");
+                });
+                toggle(ui, &mut s.soul_trade, "Losowe dusze bossów", "Z duszy zrobisz inną broń");
                 toggle(ui, &mut s.upgraded, "Ulepszone bronie", "Broń może wypaść już z plusem");
                 ui.add_enabled_ui(s.upgraded, |ui| {
                     ui.add(egui::Slider::new(&mut s.upgrade_chance, 5..=100).text(tr("szansa %")));
@@ -816,6 +830,28 @@ impl App {
                 }
             });
         }
+        if !out.souls.is_empty() {
+            egui::CollapsingHeader::new(tr("Dusze bossów: co z której zrobisz")).show(ui, |ui| {
+                for line in &out.souls {
+                    ui.label(line);
+                }
+            });
+        }
+        if !out.drop_table.is_empty() {
+            egui::CollapsingHeader::new(tr("Kto co daje")).show(ui, |ui| {
+                ui.add(egui::TextEdit::singleline(&mut self.drop_filter).desired_width(220.0).hint_text(tr("wróg albo przedmiot")));
+                let wanted = self.drop_filter.trim().to_lowercase();
+                for (enemy, items) in &out.drop_table {
+                    let items = items.join(", ");
+                    if wanted.is_empty() || enemy.to_lowercase().contains(&wanted) || items.to_lowercase().contains(&wanted) {
+                        ui.horizontal_wrapped(|ui| {
+                            ui.label(RichText::new(enemy).color(GOLD));
+                            ui.label(RichText::new(items).size(13.0));
+                        });
+                    }
+                }
+            });
+        }
         if !out.fogs.is_empty() {
             egui::CollapsingHeader::new(tr("Fogwalle (która z którą)")).show(ui, |ui| {
                 for line in &out.fogs {
@@ -904,6 +940,40 @@ impl App {
             self.s = Settings { game_dir, ..e.settings.clone() };
             self.preview = None;
             self.status = (tr("Wczytano z historii. Teraz RANDOMIZUJ.").into(), false);
+        }
+
+        heading(ui, "Licznik śmierci i bossów");
+        let mut on = self.prefs.counter;
+        toggle(ui, &mut on, "Licznik w grze", "Śmierci i czas walki w rogu ekranu");
+        if on != self.prefs.counter {
+            self.prefs.counter = on;
+            self.prefs.save(&prefs_path());
+            // Nakładka czyta opcję przy starcie.
+            if self.tracker_running() {
+                self.stop_tracker();
+                if let Err(e) = self.start_tracker() {
+                    self.status = (e, true);
+                }
+            }
+        }
+        if self.run.deaths == 0 && self.run.bosses.is_empty() {
+            ui.label(RichText::new(tr("Licznik jeszcze nic nie zapisał.")).color(MUTED));
+        } else {
+            ui.label(RichText::new(counter::report(&self.run)).size(13.0));
+            ui.horizontal(|ui| {
+                if button(ui, "Kopiuj podsumowanie", false) {
+                    ui.ctx().copy_text(counter::report(&self.run));
+                }
+                if button(ui, "Wyzeruj licznik", false) {
+                    let running = self.tracker_running();
+                    self.stop_tracker();
+                    let _ = std::fs::remove_file(counter_path());
+                    self.run = Default::default();
+                    if running && let Err(e) = self.start_tracker() {
+                        self.status = (e, true);
+                    }
+                }
+            });
         }
 
         heading(ui, "Zgłoś błąd");
@@ -1091,6 +1161,9 @@ impl eframe::App for App {
     fn ui(&mut self, root: &mut Ui, _frame: &mut eframe::Frame) {
         let ctx = root.ctx().clone();
         self.poll();
+        if self.tab == Tab::More {
+            self.run = counter::load(&counter_path());
+        }
         ctx.request_repaint_after(std::time::Duration::from_secs(3));
         self.screenshot(&ctx);
         self.poll_updates(&ctx);
@@ -1297,7 +1370,7 @@ fn main() -> eframe::Result {
             } else {
                 (tr("Ustaw opcje i kliknij RANDOMIZUJ.").to_string(), false)
             };
-            let mut app = App { prefs, history: extras::load_history(&history_path()), mods: Vec::new(), mods_for: String::new(), mods_armed: false, checking: None, newer: None, updating: None, path_done: 0, path_hint: 0, started: std::time::SystemTime::now(), search: String::new(), revealed: BTreeSet::new(), code: String::new(), ban_filter: String::new(), weapons: None, play_warned: None, restore_save_armed: None, saved: s.clone(), tracker: None, s, presets: load_presets(), preset_name: String::new(), tab, status, preview: None, running: None, patched, shot, hover, drag };
+            let mut app = App { prefs, history: extras::load_history(&history_path()), mods: Vec::new(), mods_for: String::new(), mods_armed: false, checking: None, newer: None, updating: None, path_done: 0, path_hint: 0, started: std::time::SystemTime::now(), search: String::new(), revealed: BTreeSet::new(), code: String::new(), ban_filter: String::new(), drop_filter: String::new(), run: counter::load(&counter_path()), weapons: None, play_warned: None, restore_save_armed: None, saved: s.clone(), tracker: None, s, presets: load_presets(), preset_name: String::new(), tab, status, preview: None, running: None, patched, shot, hover, drag };
             if app.shot.is_none() && !app.prefs.no_update_check {
                 app.check_updates(&cc.egui_ctx);
             }

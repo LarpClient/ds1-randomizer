@@ -16,3 +16,4 @@ pub mod path;
 pub mod npcs;
 pub mod start;
 pub mod update;
+pub mod counter;

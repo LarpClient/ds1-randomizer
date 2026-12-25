@@ -52,6 +52,8 @@ pub fn summary(s: &Settings) -> String {
 #[derive(Clone, Default, Serialize, Deserialize, PartialEq)]
 #[serde(default)]
 pub struct Prefs {
+    /// Licznik śmierci i czasów bossów na nakładce.
+    pub counter: bool,
     pub english: bool,
     pub no_update_check: bool,
     /// Ślady modów, o których gracz już wie.

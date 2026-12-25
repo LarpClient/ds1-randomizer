@@ -4,6 +4,7 @@
 //! (JKAnderson).
 
 use crate::bosses::BOSSES;
+use crate::counter::Reading;
 use crate::game::{PARAM_PATH, Params};
 use crate::randomizer::original;
 use crate::{msb, win};
@@ -12,34 +13,37 @@ use std::path::Path;
 
 pub const GAME_EXE: &str = "DarkSoulsRemastered.exe";
 
-/// (nazwa walki, flaga pokonania, areny z Boss Randomizera)
-const FIGHTS: [(&str, i32, &[&str]); 26] = [
-    ("Asylum Demon", 16, &["Asylum Demon"]),
-    ("Taurus Demon", 11010901, &["Taurus Demon"]),
-    ("Bell Gargoyles", 3, &["Bell Gargoyle"]),
-    ("Capra Demon", 11010902, &["Capra Demon"]),
-    ("Gaping Dragon", 2, &["Gaping Dragon"]),
-    ("Chaos Witch Quelaag", 9, &["Chaos Witch Quelaag"]),
-    ("Iron Golem", 11, &["Iron Golem"]),
-    ("Ornstein i Smough", 12, &["Ornstein", "Smough"]),
-    ("Moonlight Butterfly", 11200900, &["Moonlight Butterfly"]),
-    ("Sif", 5, &["Great Grey Wolf Sif"]),
-    ("Stray Demon", 11810900, &["Stray Demon"]),
-    ("Crossbreed Priscilla", 4, &["Crossbreed Priscilla"]),
-    ("Gwyndolin", 11510900, &["Gwyndolin"]),
-    ("Pinwheel", 6, &["Pinwheel"]),
-    ("Gravelord Nito", 7, &["Gravelord Nito"]),
-    ("Seath the Scaleless", 14, &["Seath the Scaleless"]),
-    ("Four Kings", 13, &[]),
-    ("Ceaseless Discharge", 11410900, &[]),
-    ("Demon Firesage", 11410410, &["Demon Firesage"]),
-    ("Centipede Demon", 11410901, &["Centipede Demon"]),
-    ("Bed of Chaos", 10, &[]),
-    ("Sanctuary Guardian", 11210000, &["Sanctuary Guardian"]),
-    ("Artorias", 11210001, &["Knight Artorias"]),
-    ("Manus", 11210002, &["Manus"]),
-    ("Kalameet", 11210004, &["Black Dragon Kalameet"]),
-    ("Gwyn", 15, &["Gwyn"]),
+/// (nazwa walki, flaga pokonania, flaga początku walki, areny z Boss Randomizera)
+///
+/// Flaga początku to numer zdarzenia, które pokazuje pasek życia bossa (dla
+/// Asylum Demona zdarzenie z muzyką). Gra gasi ją przy przeładowaniu mapy.
+const FIGHTS: [(&str, i32, i32, &[&str]); 26] = [
+    ("Asylum Demon", 16, 11815393, &["Asylum Demon"]),
+    ("Taurus Demon", 11010901, 11015384, &["Taurus Demon"]),
+    ("Bell Gargoyles", 3, 11015392, &["Bell Gargoyle"]),
+    ("Capra Demon", 11010902, 11015372, &["Capra Demon"]),
+    ("Gaping Dragon", 2, 11005392, &["Gaping Dragon"]),
+    ("Chaos Witch Quelaag", 9, 11405392, &["Chaos Witch Quelaag"]),
+    ("Iron Golem", 11, 11505392, &["Iron Golem"]),
+    ("Ornstein i Smough", 12, 11515392, &["Ornstein", "Smough"]),
+    ("Moonlight Butterfly", 11200900, 11205382, &["Moonlight Butterfly"]),
+    ("Sif", 5, 11205392, &["Great Grey Wolf Sif"]),
+    ("Stray Demon", 11810900, 11815382, &["Stray Demon"]),
+    ("Crossbreed Priscilla", 4, 11105392, &["Crossbreed Priscilla"]),
+    ("Gwyndolin", 11510900, 11515382, &["Gwyndolin"]),
+    ("Pinwheel", 6, 11305392, &["Pinwheel"]),
+    ("Gravelord Nito", 7, 11315392, &["Gravelord Nito"]),
+    ("Seath the Scaleless", 14, 11705392, &["Seath the Scaleless"]),
+    ("Four Kings", 13, 11605392, &[]),
+    ("Ceaseless Discharge", 11410900, 11415372, &[]),
+    ("Demon Firesage", 11410410, 11415342, &["Demon Firesage"]),
+    ("Centipede Demon", 11410901, 11415382, &["Centipede Demon"]),
+    ("Bed of Chaos", 10, 11415392, &[]),
+    ("Sanctuary Guardian", 11210000, 11215003, &["Sanctuary Guardian"]),
+    ("Artorias", 11210001, 11215013, &["Knight Artorias"]),
+    ("Manus", 11210002, 11215023, &["Manus"]),
+    ("Kalameet", 11210004, 11215063, &["Black Dragon Kalameet"]),
+    ("Gwyn", 15, 11805392, &["Gwyn"]),
 ];
 
 const GOODS: i32 = 0x40000000;
@@ -90,6 +94,8 @@ pub fn flag_offset(id: i32) -> Option<(usize, u32)> {
 pub struct Fight {
     pub name: &'static str,
     pub flag: i32,
+    /// Ustawiona od chwili, gdy walka ruszyła.
+    pub start: i32,
     /// Kto stoi na tej arenie zamiast oryginału (pokazywane dopiero po walce).
     pub stands: Option<String>,
 }
@@ -142,7 +148,7 @@ pub fn watch(game: &Path) -> Result<Watch> {
 
     let mut fights = Vec::new();
     let mut maps = std::collections::BTreeMap::new();
-    for (name, flag, arenas) in FIGHTS {
+    for (name, flag, start, arenas) in FIGHTS {
         let mut stands = Vec::new();
         for arena in arenas {
             let b = BOSSES.iter().find(|b| b.name == *arena).context("nieznana arena")?;
@@ -156,9 +162,22 @@ pub fn watch(game: &Path) -> Result<Watch> {
                 stands.push(other.name);
             }
         }
-        fights.push(Fight { name, flag, stands: (!stands.is_empty()).then(|| stands.join(crate::lang::tr(" i "))) });
+        fights.push(Fight { name, flag, start, stands: (!stands.is_empty()).then(|| stands.join(crate::lang::tr(" i "))) });
     }
     Ok(Watch { fights, keys })
+}
+
+/// `mov rax,[dane gry]`: tam siedzą licznik śmierci (+0x98) i czas gry (+0xA4).
+const GAME_DATA: &str = "48 8B 05 ? ? ? ? 48 85 C0 ? ? F3 0F 58 80 AC 00 00 00";
+/// `mov rax,[świat postaci]`: pod +0x68 stoi postać gracza, gdy jest wczytana.
+const WORLD: &str = "48 8B 05 ? ? ? ? 48 8B 48 68 48 85 C9 0F 84 ? ? ? ? 48 39 5E 10 0F 84 ? ? ? ? 48";
+
+/// Adres z instrukcji `mov rax,[rip+x]` na początku wzorca.
+fn find_rax(image: &[u8], base: u64, pattern: &str) -> Option<u64> {
+    let pattern: Vec<Option<u8>> = pattern.split(' ').map(|b| u8::from_str_radix(b, 16).ok()).collect();
+    let at = image.windows(pattern.len()).position(|w| pattern.iter().zip(w).all(|(p, &b)| p.is_none_or(|p| p == b)))?;
+    let disp = i32::from_le_bytes(image[at + 3..at + 7].try_into().ok()?);
+    Some((base + at as u64 + 7).wrapping_add_signed(disp as i64))
 }
 
 const PATTERN: [Option<u8>; 17] = [
@@ -179,6 +198,8 @@ fn find_static(image: &[u8], base: u64) -> Option<u64> {
 pub struct Game {
     process: win::Process,
     pointer: u64,
+    /// (dane gry, postacie w świecie); bez nich nie ma licznika śmierci.
+    stats: Option<(u64, u64)>,
 }
 
 impl Game {
@@ -186,7 +207,8 @@ impl Game {
         let process = win::Process::open(GAME_EXE)?;
         let (base, image) = process.image()?;
         let pointer = find_static(&image, base)?;
-        Some(Game { process, pointer })
+        let stats = find_rax(&image, base, GAME_DATA).zip(find_rax(&image, base, WORLD));
+        Some(Game { process, pointer, stats })
     }
 
     pub fn pid(&self) -> u32 {
@@ -201,6 +223,22 @@ impl Game {
     fn flags(&self) -> Option<u64> {
         let first = self.process.read_u64(self.pointer).filter(|&p| p != 0)?;
         self.process.read_u64(first).filter(|&p| p != 0)
+    }
+
+    /// Odczyt dla licznika; `None` w menu i w czasie ładowania.
+    pub fn reading(&self, watch: &Watch) -> Option<Reading> {
+        let (data, world) = self.stats?;
+        let pointer = |at: u64| self.process.read_u64(at).filter(|&p| p != 0);
+        pointer(pointer(world)? + 0x68)?;
+        let data = pointer(data)?;
+        let starts: Vec<i32> = watch.fights.iter().map(|f| f.start).collect();
+        let kills: Vec<i32> = watch.fights.iter().map(|f| f.flag).collect();
+        Some(Reading {
+            deaths: self.process.read_u32(data + 0x98)?,
+            play_ms: self.process.read_u32(data + 0xA4)?.into(),
+            started: self.read(&starts)?,
+            killed: self.read(&kills)?,
+        })
     }
 
     /// (pokonane walki, znalezione klucze) w kolejności z `watch`.
@@ -239,7 +277,15 @@ mod tests {
 
     #[test]
     fn every_fight_flag_is_readable() {
-        assert!(FIGHTS.iter().all(|f| flag_offset(f.1).is_some()));
+        assert!(FIGHTS.iter().all(|f| flag_offset(f.1).is_some() && flag_offset(f.2).is_some()));
+    }
+
+    #[test]
+    fn counter_patterns_parse() {
+        let mut image = vec![0u8; 8];
+        image.extend([0x48, 0x8B, 0x05, 0x20, 0, 0, 0, 0x48, 0x85, 0xC0, 1, 2, 0xF3, 0x0F, 0x58, 0x80, 0xAC, 0, 0, 0]);
+        assert_eq!(find_rax(&image, 0x1000, GAME_DATA), Some(0x1000 + 8 + 7 + 0x20));
+        assert_eq!(find_rax(&image, 0x1000, WORLD), None);
     }
 
     #[test]
