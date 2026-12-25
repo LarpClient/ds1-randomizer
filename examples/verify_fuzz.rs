@@ -173,6 +173,7 @@ fn main() -> anyhow::Result<()> {
         }
     }
     println!("losowania bossów: {assigned}/20000");
+    let mut kept = 0;
 
     for n in from..from + runs {
         let s = random_settings(n, &weapons, &dir);
@@ -193,6 +194,25 @@ fn main() -> anyhow::Result<()> {
         for bad in validate(&work, &changed, &vanilla)? {
             note(bad, n);
         }
+        // Broken Pendant (wejście do DLC) zostaje u golema.
+        let p = Params::load(&work.join(PARAM_PATH), &work)?;
+        if p.get("ItemLotParam", 27100200, "lotItemId01")? != 2520 {
+            note("Broken Pendant przeniesiony".into(), n);
+        }
+        // Wrogowie, których skrypt budzi ich własną animacją, zostają sobą.
+        for rel in changed.iter().filter(|r| r.ends_with(".msb") && !r.contains("m99")) {
+            let map = rel.rsplit('/').next().unwrap().trim_end_matches(".msb");
+            let keep = enemies::scripted(&work, map)?;
+            let now_parts = msb::enemies(&std::fs::read(work.join(rel))?);
+            // Oryginał leży w kopii zapasowej.
+            let old_parts = msb::enemies(&std::fs::read(work.join(BACKUP_DIR).join(rel))?);
+            for old in old_parts.iter().filter(|e| keep.contains(&e.entity) && BOSSES.iter().all(|b| b.entity != e.entity)) {
+                if now_parts.iter().any(|x| x.name == old.name && (x.npc != old.npc || x.model != old.model)) {
+                    note(format!("{map}: podmieniony wróg ze skryptem {} ({})", old.name, old.model), n);
+                }
+            }
+            kept += old_parts.iter().filter(|e| keep.contains(&e.entity)).count();
+        }
         // Losowanie na tej samej, już zrandomizowanej grze daje to samo.
         if n % 10 == 0 && generate(&s)?.files != out.files {
             note("inny wynik przy powtórce".into(), n);
@@ -202,6 +222,7 @@ fn main() -> anyhow::Result<()> {
             note("przywracanie nie odtworzyło oryginału".into(), n);
         }
     }
+    println!("sprawdzonych wrogów ze skryptami: {kept}");
     println!("pełne próby {from}..{}: rodzajów problemów {}", from + runs, problems.len());
     for (what, who) in problems.iter().take(20) {
         println!("  {what} (×{}, np. {:?})", who.len(), &who[..who.len().min(4)]);

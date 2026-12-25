@@ -218,7 +218,7 @@ fn main() -> anyhow::Result<()> {
                 let map = rel.rsplit('/').next().unwrap().trim_end_matches(".msb");
                 let Some(bundle) = now.get(&format!("script/{map}.luabnd.dcx")) else { continue };
                 let here = ai_files(bundle)?;
-                for e in ordinary(d, &original) {
+                for e in ordinary(d, &original, &ds1_randomizer::enemies::scripted(&work, map)?) {
                     if original.get("NpcParam", e.npc, "isGhost")? != 0 && !map.starts_with("m16") {
                         problems.push(format!("{n}: duch {} poza New Londo ({map})", e.model));
                     }

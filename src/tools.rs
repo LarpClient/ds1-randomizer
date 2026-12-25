@@ -70,9 +70,13 @@ pub fn launch() -> Result<()> {
 /// Folder z zapisami gry (podfoldery z numerem konta Steam).
 pub fn save_dir() -> Option<PathBuf> {
     let home = PathBuf::from(std::env::var_os("USERPROFILE")?);
-    ["Documents", "OneDrive/Documents", "OneDrive/Dokumenty"]
-        .iter()
-        .map(|d| home.join(d).join("NBGI/DARK SOULS REMASTERED"))
+    // Najpierw to, co Windows ma ustawione jako Dokumenty (mogą być przeniesione).
+    let configured = crate::win::user_setting(r"Software\Microsoft\Windows\CurrentVersion\Explorer\User Shell Folders", "Personal");
+    configured
+        .map(PathBuf::from)
+        .into_iter()
+        .chain(["Documents", "OneDrive/Documents", "OneDrive/Dokumenty"].map(|d| home.join(d)))
+        .map(|d| d.join("NBGI/DARK SOULS REMASTERED"))
         .find(|p| p.is_dir())
 }
 

@@ -79,7 +79,9 @@ fn main() -> anyhow::Result<()> {
         let mut left = 0;
         for (rel, d) in now.iter().filter(|(r, _)| r.ends_with(".msb") && !r.contains("m99")) {
             for (old, new) in msb::enemies(&before[rel]).iter().zip(msb::enemies(d).iter()) {
-                let was_ordinary = ordinary(&before[rel], &vanilla).iter().any(|e| e.name == old.name);
+                let map = rel.rsplit('/').next().unwrap().trim_end_matches(".msb");
+                let keep = ds1_randomizer::enemies::scripted(&work, map)?;
+                let was_ordinary = ordinary(&before[rel], &vanilla, &keep).iter().any(|e| e.name == old.name);
                 if was_ordinary && s.banned_enemies.contains(&new.model) {
                     left += 1;
                 }

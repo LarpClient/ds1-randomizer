@@ -75,11 +75,13 @@ pub fn emevd_ints(d: &[u8]) -> Vec<i32> {
     (0..len / 4).map(|i| i32le(d, at + i * 4)).collect()
 }
 
-/// Numery lotów, które skrypt naprawdę przyznaje graczowi (instrukcje 2003:04
-/// i 2003:36), także przez zdarzenia z parametrami z 2000:00.
-pub fn awarded_lots(d: &[u8]) -> Vec<i32> {
+pub type Instruction = (i32, i32, Vec<u8>);
+
+/// Instrukcje wszystkich zdarzeń: tak jak zapisane, a potem jeszcze raz dla
+/// każdego wywołania z parametrami (2000:00), już z podstawionymi wartościami.
+pub fn event_instances(d: &[u8]) -> Vec<Vec<Instruction>> {
     let u = |i: usize| u32le(d, i * 4) as usize;
-    let body = |e: usize| -> Vec<(i32, i32, Vec<u8>)> {
+    let body = |e: usize| -> Vec<Instruction> {
         (0..u32le(d, e + 4) as usize)
             .map(|k| {
                 let x = u(7) + u32le(d, e + 8) as usize + k * 0x18;
@@ -91,34 +93,61 @@ pub fn awarded_lots(d: &[u8]) -> Vec<i32> {
     };
     let events: std::collections::BTreeMap<i32, usize> =
         (0..u(4)).map(|i| u(5) + i * 0x1C).map(|e| (i32le(d, e), e)).collect();
-    let mut lots = Vec::new();
-    let mut note = |x: &(i32, i32, Vec<u8>)| {
-        if x.0 == 2003 && (x.1 == 4 || x.1 == 36) && x.2.len() >= 4 {
-            lots.push(i32le(&x.2, 0));
+    let mut all: Vec<Vec<Instruction>> = events.values().map(|&e| body(e)).collect();
+    let mut called = Vec::new();
+    for call in all.iter().flatten() {
+        if (call.0, call.1) != (2000, 0) || call.2.len() < 8 {
+            continue;
         }
-    };
-    for &e in events.values() {
-        for call in body(e) {
-            note(&call);
-            if (call.0, call.1) != (2000, 0) || call.2.len() < 8 {
-                continue;
-            }
-            let Some(&target) = events.get(&i32le(&call.2, 4)) else { continue };
-            let mut inner = body(target);
-            let params = &call.2[8..];
-            let (count, at) = (u32le(d, target + 12) as usize, i32le(d, target + 16));
-            for k in 0..count {
-                let q = u(13) + at as usize + k * 0x14;
-                let [instruction, to, from, len] = [0, 4, 8, 12].map(|o| u32le(d, q + o) as usize);
-                let into = inner.get_mut(instruction).and_then(|x| x.2.get_mut(to..to + len));
-                if let (Some(into), Some(value)) = (into, params.get(from..from + len)) {
-                    into.copy_from_slice(value);
-                }
-            }
-            inner.iter().for_each(&mut note);
+        let Some(&target) = events.get(&i32le(&call.2, 4)) else { continue };
+        let (count, at) = (u32le(d, target + 12) as usize, i32le(d, target + 16));
+        if count == 0 {
+            continue;
         }
+        let mut inner = body(target);
+        let params = &call.2[8..];
+        for k in 0..count {
+            let q = u(13) + at as usize + k * 0x14;
+            let [instruction, to, from, len] = [0, 4, 8, 12].map(|o| u32le(d, q + o) as usize);
+            let into = inner.get_mut(instruction).and_then(|x| x.2.get_mut(to..to + len));
+            if let (Some(into), Some(value)) = (into, params.get(from..from + len)) {
+                into.copy_from_slice(value);
+            }
+        }
+        called.push(inner);
     }
-    lots
+    all.extend(called);
+    all
+}
+
+/// Numery lotów, które skrypt naprawdę przyznaje graczowi (instrukcje 2003:04
+/// i 2003:36), także przez zdarzenia z parametrami.
+pub fn awarded_lots(d: &[u8]) -> Vec<i32> {
+    event_instances(d)
+        .iter()
+        .flatten()
+        .filter(|x| x.0 == 2003 && (x.1 == 4 || x.1 == 36) && x.2.len() >= 4)
+        .map(|x| i32le(&x.2, 0))
+        .collect()
+}
+
+/// Postacie, którym skrypt każe odegrać konkretną animację i na nią czeka,
+/// czeka na sygnał z ich animacji albo robi je nieśmiertelnymi. Zastępca tego
+/// nie ma: stałby uśpiony, niewidoczny albo nie do zabicia.
+pub fn scripted_entities(d: &[u8]) -> std::collections::BTreeSet<i32> {
+    let word = |a: &[u8], i: usize| (a.len() >= i * 4 + 4).then(|| i32le(a, i * 4));
+    event_instances(d)
+        .iter()
+        .flatten()
+        .filter_map(|(bank, id, a)| match (bank, id) {
+            (2003, 18) if a.len() >= 12 && a[9] != 0 => word(a, 0),
+            (4, 8) => word(a, 1),
+            (2004, 12 | 15) if word(a, 1).is_some_and(|v| v & 0xFF == 1) => word(a, 0),
+            _ => None,
+        })
+        // 10000 to gracz.
+        .filter(|&e| e > 10000)
+        .collect()
 }
 
 /// Indeks modelu o podanej nazwie na mapie.

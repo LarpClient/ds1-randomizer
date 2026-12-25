@@ -136,7 +136,7 @@ fn unique_drop(p: &Params, npc: i32) -> bool {
 /// Wielu z nich ma identyfikator zdarzeń (w Azylu wszyscy), więc sam
 /// identyfikator nie wyklucza. Bossowie chodzący po grze jako zwykli
 /// (np. Taurus w Demon Ruins) odpadają, żeby nie mieszali się ze zwykłymi.
-pub fn ordinary(d: &[u8], p: &Params) -> Vec<msb::Enemy> {
+pub fn ordinary(d: &[u8], p: &Params, scripted_ids: &BTreeSet<i32>) -> Vec<msb::Enemy> {
     let field = |npc: i32, f: &str| p.get("NpcParam", npc, f).unwrap_or(-1);
     msb::enemies(d)
         .into_iter()
@@ -148,6 +148,7 @@ pub fn ordinary(d: &[u8], p: &Params) -> Vec<msb::Enemy> {
                 && !GIMMICKS.contains(&model)
                 && !boss_model(model)
                 && !scripted
+                && !(e.entity > 0 && scripted_ids.contains(&e.entity))
                 && e.npc > 0
                 && e.think > 0
                 && field(e.npc, "teamType") == 0
@@ -156,6 +157,17 @@ pub fn ordinary(d: &[u8], p: &Params) -> Vec<msb::Enemy> {
                 && !unique_drop(p, e.npc)
         })
         .collect()
+}
+
+/// Postacie z mapy, których zachowanie zależy od ich własnych animacji.
+pub fn scripted(game: &Path, map: &str) -> Result<BTreeSet<i32>> {
+    // Wariant z dodatkiem korzysta ze skryptu podstawowej mapy.
+    let map = if map == "m12_00_00_01" { "m12_00_00_00" } else { map };
+    let rel = format!("event/{map}.emevd.dcx");
+    if !game.join(&rel).exists() {
+        return Ok(BTreeSet::new());
+    }
+    Ok(msb::scripted_entities(&dcx_decompress(&std::fs::read(original(game, &rel))?)?))
 }
 
 #[derive(Clone)]
@@ -179,15 +191,18 @@ pub fn randomize(s: &Settings, game: &Path, out: &mut Output) -> Result<()> {
     names.sort();
 
     let mut maps = BTreeMap::new();
+    let mut scripts = BTreeMap::new();
     let mut kinds: BTreeMap<(String, i32), Kind> = BTreeMap::new();
     for file in names {
         let name = file.trim_end_matches(".msb").to_string();
         let d = std::fs::read(original(game, &format!("map/MapStudio/{file}")))?;
-        for e in ordinary(&d, &params) {
+        let keep = scripted(game, &name)?;
+        for e in ordinary(&d, &params, &keep) {
             let size = body(&params, e.npc)?;
             let ghost = params.get("NpcParam", e.npc, "isGhost").unwrap_or(0) != 0;
             kinds.entry((e.model.clone(), e.npc)).or_insert(Kind { map: name.clone(), model: e.model, npc: e.npc, think: e.think, size, ghost });
         }
+        scripts.insert(name.clone(), keep);
         maps.insert(name, d);
     }
     let kinds: Vec<Kind> = kinds.into_values().filter(|k| !s.banned_enemies.contains(&k.model)).collect();
@@ -197,7 +212,7 @@ pub fn randomize(s: &Settings, game: &Path, out: &mut Output) -> Result<()> {
     let mut moved: BTreeMap<String, Vec<Kind>> = BTreeMap::new();
     let _ = writeln!(out.spoiler, "\n== Wrogowie ==");
     for (name, vanilla) in &maps {
-        let pool = ordinary(vanilla, &params);
+        let pool = ordinary(vanilla, &params, &scripts[name]);
         if pool.len() < 2 {
             continue;
         }

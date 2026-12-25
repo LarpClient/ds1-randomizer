@@ -57,6 +57,7 @@ Randomizer przedmiotów, wrogów, bossów i mgieł do **Dark Souls Remastered** 
 ## Warto wiedzieć
 
 - Bed of Chaos, Four Kings, Ceaseless Discharge i mgły bossów zostają bez zmian.
+- Wrogowie z zaplanowanymi zasadzkami (budzeni własną animacją) i Broken Pendant zostają na swoich miejscach.
 - Jeśli gra wywala się przy ładowaniu mapy, wyłącz **Wrogowie z całej gry** albo **Efekty na obcych mapach**.
 - Grę uruchamiaj ze Steama albo przyciskiem GRAJ, nie przez launcher innego moda.
 - Ten sam seed daje ten sam wynik tylko przy tej samej wersji apki i tych samych opcjach.

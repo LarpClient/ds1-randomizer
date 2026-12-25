@@ -392,6 +392,8 @@ fn is_fixed(names: &Names, cat: i32, id: i32) -> bool {
                 || (200..=215).contains(&id)
                 || [2003, 2004, 2005, 2006, 2011, 2012, 2013, 2015, 2016, 2020].contains(&id)
                 || (2500..=2511).contains(&id)
+                // Broken Pendant otwiera DLC, więc nie może się w nim znaleźć.
+                || id == 2520
         }
         CAT_RING => names.accessory.get(&id).is_some_and(|n| n.contains("Covenant Ring")),
         _ => false,

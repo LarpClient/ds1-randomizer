@@ -83,7 +83,10 @@ fn load_presets() -> BTreeMap<String, Settings> {
 }
 
 fn find_game() -> String {
-    let mut libs = vec![PathBuf::from(r"C:\Program Files (x86)\Steam")];
+    // Steam może stać gdziekolwiek; rejestr wie gdzie.
+    let steam = ds1_randomizer::win::user_setting(r"Software\Valve\Steam", "SteamPath")
+        .unwrap_or_else(|| r"C:\Program Files (x86)\Steam".into());
+    let mut libs = vec![PathBuf::from(steam.replace('/', r"\"))];
     if let Ok(vdf) = std::fs::read_to_string(libs[0].join("steamapps/libraryfolders.vdf")) {
         for line in vdf.lines() {
             let parts: Vec<&str> = line.split('"').collect();

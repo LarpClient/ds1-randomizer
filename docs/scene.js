@@ -67,16 +67,16 @@ function taper(points, from, to, segments = 24, sides = 7) {
 
 const spin = []; // funkcje wywoływane co klatkę: (czas) => void
 
+// Chłodne światło zza pleców i ciepłe z boku wydobywają sylwetki z mroku.
+// Jedna para idzie za kamerą: osobne w każdej stacji dławiłyby słabsze karty.
+const rimLight = new THREE.PointLight(0x7f9bff, 90, 20, 1.6);
+const warmLight = new THREE.PointLight(0xffa35c, 45, 18, 1.6);
+scene.add(rimLight, warmLight);
+
 function station(index) {
   const group = new THREE.Group();
   group.position.z = -index * GAP;
   scene.add(group);
-  // Chłodne światło zza pleców i ciepłe z boku wydobywają sylwetki z mroku.
-  const rim = new THREE.PointLight(0x7f9bff, 90, 20, 1.6);
-  rim.position.set(3, 7, -5);
-  const side = new THREE.PointLight(0xffa35c, 45, 18, 1.6);
-  side.position.set(-6, 4, 4);
-  group.add(rim, side);
   // Kamienna posadzka i pierścień kolumn w każdej stacji.
   mesh(group, new THREE.CylinderGeometry(11, 11.5, 0.4, 40), mat(0x16120f, { roughness: 1 }), [0, -0.2, 0]);
   for (let i = 0; i < 9; i++) {
@@ -459,6 +459,8 @@ function frame() {
   target.set(side, mix(3) - (narrow ? 1.6 : 0), z);
   camera.lookAt(target);
 
+  rimLight.position.set(3, 7, z - 5);
+  warmLight.position.set(-6, 4, z + 4);
   fogTime.value = time;
   spin.forEach((step) => step(time));
   if (!calm) {

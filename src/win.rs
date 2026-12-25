@@ -57,6 +57,25 @@ unsafe extern "system" {
     fn GetLastError() -> u32;
 }
 
+#[link(name = "advapi32")]
+unsafe extern "system" {
+    fn RegGetValueW(key: isize, subkey: *const u16, value: *const u16, flags: u32, kind: *mut u32, data: *mut c_void, size: *mut u32) -> i32;
+}
+
+/// Napis z rejestru bieżącego użytkownika; zmienne typu %USERPROFILE% są rozwinięte.
+pub fn user_setting(subkey: &str, value: &str) -> Option<String> {
+    const CURRENT_USER: isize = 0x8000_0001u32 as i32 as isize;
+    let wide16 = |s: &str| s.encode_utf16().chain([0]).collect::<Vec<u16>>();
+    let (subkey, value) = (wide16(subkey), wide16(value));
+    let mut buffer = [0u16; 1024];
+    let mut size = size_of_val(&buffer) as u32;
+    // SAFETY: napisy kończą się zerem, a Windows zapisuje najwyżej `size` bajtów.
+    let status = unsafe {
+        RegGetValueW(CURRENT_USER, subkey.as_ptr(), value.as_ptr(), 0x2, std::ptr::null_mut(), buffer.as_mut_ptr().cast(), &mut size)
+    };
+    (status == 0).then(|| wide(&buffer)).filter(|s| !s.is_empty())
+}
+
 #[link(name = "user32")]
 unsafe extern "system" {
     fn EnumWindows(callback: unsafe extern "system" fn(Handle, isize) -> i32, data: isize) -> i32;
@@ -257,6 +276,13 @@ pub fn key_down(key: i32) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn finds_documents_folder() {
+        let dir = user_setting(r"Software\Microsoft\Windows\CurrentVersion\Explorer\User Shell Folders", "Personal");
+        assert!(std::path::Path::new(&dir.expect("wpis w rejestrze")).is_dir());
+        assert_eq!(user_setting("Software\\LarpNieIstnieje", "nic"), None);
+    }
 
     #[test]
     fn reads_own_process() {
