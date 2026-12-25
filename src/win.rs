@@ -43,8 +43,22 @@ pub struct Rect {
     pub bottom: i32,
 }
 
+#[repr(C)]
+#[derive(Default)]
+struct SystemTime {
+    year: u16,
+    month: u16,
+    weekday: u16,
+    day: u16,
+    hour: u16,
+    minute: u16,
+    second: u16,
+    millis: u16,
+}
+
 #[link(name = "kernel32")]
 unsafe extern "system" {
+    fn GetLocalTime(time: *mut SystemTime);
     fn CreateToolhelp32Snapshot(flags: u32, pid: u32) -> Handle;
     fn Process32FirstW(snapshot: Handle, entry: *mut ProcessEntry) -> i32;
     fn Process32NextW(snapshot: Handle, entry: *mut ProcessEntry) -> i32;
@@ -60,6 +74,14 @@ unsafe extern "system" {
 #[link(name = "advapi32")]
 unsafe extern "system" {
     fn RegGetValueW(key: isize, subkey: *const u16, value: *const u16, flags: u32, kind: *mut u32, data: *mut c_void, size: *mut u32) -> i32;
+}
+
+/// Czas lokalny jako "2026-12-25 17:40".
+pub fn local_time() -> String {
+    let mut t = SystemTime::default();
+    // SAFETY: Windows wypełnia całą strukturę.
+    unsafe { GetLocalTime(&mut t) };
+    format!("{:04}-{:02}-{:02} {:02}:{:02}", t.year, t.month, t.day, t.hour, t.minute)
 }
 
 /// Napis z rejestru bieżącego użytkownika; zmienne typu %USERPROFILE% są rozwinięte.

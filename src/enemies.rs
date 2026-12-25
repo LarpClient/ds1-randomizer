@@ -210,7 +210,7 @@ pub fn randomize(s: &Settings, game: &Path, out: &mut Output) -> Result<()> {
     let mut total = 0;
     // mapa -> nowe rodzaje, którym trzeba dołożyć AI
     let mut moved: BTreeMap<String, Vec<Kind>> = BTreeMap::new();
-    let _ = writeln!(out.spoiler, "\n== Wrogowie ==");
+    let _ = writeln!(out.spoiler, "\n== {} ==", crate::lang::tr("Wrogowie"));
     for (name, vanilla) in &maps {
         let pool = ordinary(vanilla, &params, &scripts[name]);
         if pool.len() < 2 {
@@ -310,7 +310,7 @@ pub fn randomize(s: &Settings, game: &Path, out: &mut Output) -> Result<()> {
         put(out, &format!("map/MapStudio/{name}.msb"), data);
     }
     ai(game, &params, &moved, out)?;
-    out.summary.push(format!("Wrogowie podmienieni: {total}"));
+    out.summary.push(crate::t!("Wrogowie podmienieni: {total}", "Enemies replaced: {total}"));
     Ok(())
 }
 

@@ -222,7 +222,7 @@ fn rewrite(mut d: Vec<u8>, changes: &[(&Fog, Vec<Instruction>)]) -> Vec<u8> {
 }
 
 /// Dodaje na mapie punkt startu gracza, kopiując istniejący.
-fn add_spawn(d: &[u8], id: i32, at: [f32; 3], yaw: f32) -> Result<Vec<u8>> {
+pub(crate) fn add_spawn(d: &[u8], id: i32, at: [f32; 3], yaw: f32) -> Result<Vec<u8>> {
     let parts = msb::sections(d)[3].clone();
     let players: Vec<usize> = parts.iter().copied().filter(|&e| i32le(d, e + 4) == msb::PART_PLAYER).collect();
     let &template = players.first().context("mapa bez punktu startu gracza")?;
@@ -292,12 +292,12 @@ pub fn randomize(s: &Settings, game: &Path, out: &mut Output) -> Result<()> {
         put(out, &rel, dcx_compress(&raw, &rewrite(d, &changes))?);
     }
 
-    let _ = writeln!(out.spoiler, "\n== Fogwalle (pary) ==");
+    let _ = writeln!(out.spoiler, "\n== {} ==", crate::lang::tr("Fogwalle (pary)"));
     for pair in order.chunks_exact(2) {
         let line = format!("{}  <->  {}", fogs[pair[0]].label(), fogs[pair[1]].label());
         let _ = writeln!(out.spoiler, "{line}");
         out.fogs.push(line);
     }
-    out.summary.push(format!("Pary fogwalli: {}", out.fogs.len()));
+    out.summary.push(crate::t!("Pary fogwalli: {n}", "Fog gate pairs: {n}", n = out.fogs.len()));
     Ok(())
 }

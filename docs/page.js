@@ -16,6 +16,29 @@ const progress = () => {
 addEventListener("scroll", progress, { passive: true });
 progress();
 
+// Angielski siedzi w atrybutach data-en, polski jest w treści.
+const texts = [...document.querySelectorAll("[data-en]")].map((el) => ({ el, pl: el.innerHTML }));
+const toggle = document.getElementById("lang");
+const setLanguage = (en) => {
+  texts.forEach(({ el, pl }) => (el.innerHTML = en ? el.dataset.en : pl));
+  document.documentElement.lang = en ? "en" : "pl";
+  document.title = en ? "Larp Randomizer for Dark Souls Remastered" : "Larp Randomizer do Dark Souls Remastered";
+  toggle.textContent = en ? "PL" : "EN";
+};
+let saved = null;
+try {
+  saved = localStorage.getItem("lang");
+} catch {}
+let english = saved ? saved === "en" : !navigator.language.startsWith("pl");
+setLanguage(english);
+toggle.addEventListener("click", () => {
+  english = !english;
+  setLanguage(english);
+  try {
+    localStorage.setItem("lang", english ? "en" : "pl");
+  } catch {}
+});
+
 const BOSSES = [
   "Asylum Demon", "Taurus Demon", "Capra Demon", "Bell Gargoyle", "Gaping Dragon", "Quelaag", "Sif",
   "Iron Golem", "Ornstein", "Smough", "Gwyndolin", "Priscilla", "Pinwheel", "Nito", "Seath",

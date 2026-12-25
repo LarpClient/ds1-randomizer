@@ -12,6 +12,8 @@ Randomizer przedmiotów, wrogów, bossów i mgieł do **Dark Souls Remastered** 
 
 ![Okno aplikacji](docs/items.png)
 
+**English:** the app and the [website](https://larpclient.github.io/ds1-randomizer/) have an EN button. Download the exe above, run it, click RANDOMIZE, then PLAY. Offline only.
+
 ## Jak zacząć
 
 1. Zamknij grę i przełącz Steama w **tryb offline**.
@@ -53,6 +55,15 @@ Randomizer przedmiotów, wrogów, bossów i mgieł do **Dark Souls Remastered** 
   (F8 lista, F9 róg, F10 zamknij)
 
 ![Tracker](docs/tracker.png)
+
+**Od 1.1.0**
+- **Losowe miejsce startu:** po Azylu lądujesz przy ognisku w Undead Burg, przy Andre albo w Darkroot Garden
+- **Losowi kupcy i kowale:** Andre, Vamos, Ingward i kupcowa zamieniają się miejscami (ich głosy mogą być ciche)
+- **Ścieżka przejścia:** kolejność kluczy i bossów odsłaniana po kroku
+- **Tracker dla OBS:** to samo w zwykłym oknie
+- **Aktualizacje** z GitHuba jednym kliknięciem (sprawdzanie można wyłączyć w zakładce Więcej)
+- Historia seedów, przycisk „Zgłoś błąd”, ostrzeżenie o innych modach
+- Język angielski
 
 ## Warto wiedzieć
 

@@ -121,3 +121,6 @@ figcaption { color: var(--muted); font-style: italic; margin-top: .6rem; }
   html { scroll-behavior: auto; }
   .js .panel > * { opacity: 1; transform: none; transition: none; }
 }
+
+#lang { font: inherit; color: inherit; background: none; border: 1px solid currentColor; border-radius: 2px; padding: 0 .55em; cursor: pointer; }
+#lang:hover { color: #c9aa71; }

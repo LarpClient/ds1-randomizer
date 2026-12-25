@@ -2,7 +2,9 @@
 
 mod overlay;
 
-use ds1_randomizer::{bosses::BOSSES, enemies, game::Names, randomizer::*, tools};
+use ds1_randomizer::extras::{self, Prefs};
+use ds1_randomizer::lang::{self, tr};
+use ds1_randomizer::{bosses::BOSSES, enemies, game::Names, path, randomizer::*, t, tools, update, win};
 use eframe::egui::{self, Align2, Color32, CornerRadius, FontFamily, FontId, Rect, RichText, Sense, Stroke, Ui, pos2, vec2};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -24,6 +26,7 @@ enum Tab {
     Fog,
     Dlc,
     Ban,
+    More,
 }
 
 enum Job {
@@ -56,6 +59,19 @@ struct App {
     /// Proces nakładki z trackerem.
     tracker: Option<std::process::Child>,
     s: Settings,
+    prefs: Prefs,
+    history: Vec<extras::Entry>,
+    /// Ślady cudzych modów i folder, dla którego je sprawdzono.
+    mods: Vec<String>,
+    mods_for: String,
+    mods_armed: bool,
+    /// Sprawdzanie i pobieranie nowej wersji.
+    checking: Option<Receiver<Option<update::Release>>>,
+    newer: Option<update::Release>,
+    updating: Option<Receiver<Result<PathBuf, String>>>,
+    /// Ile kroków ścieżki zrobione i jak dokładną podpowiedź pokazać.
+    path_done: usize,
+    path_hint: u8,
     /// Presety użytkownika: nazwa -> ustawienia.
     presets: BTreeMap<String, Settings>,
     preset_name: String,
@@ -76,6 +92,14 @@ fn settings_path() -> PathBuf {
 
 fn presets_path() -> PathBuf {
     settings_path().with_file_name("presety.json")
+}
+
+fn prefs_path() -> PathBuf {
+    settings_path().with_file_name("apka.json")
+}
+
+fn history_path() -> PathBuf {
+    settings_path().with_file_name("historia.json")
 }
 
 fn load_presets() -> BTreeMap<String, Settings> {
@@ -152,25 +176,27 @@ fn run_job(job: Job, s: Settings) -> JobResult {
         Job::Restore => {
             check_game(&game).map_err(err)?;
             if tools::game_running() {
-                return Err("Najpierw zamknij grę.".into());
+                return Err(tr("Najpierw zamknij grę.").into());
             }
             let n = restore(&game).map_err(err)?;
-            Ok((format!("Przywrócono oryginalne pliki: {n}"), None))
+            Ok((t!("Przywrócono oryginalne pliki: {n}", "Restored original files: {n}"), None))
         }
         Job::Preview => {
             let out = generate(&s).map_err(err)?;
-            Ok(("Podgląd gotowy. W grze nic się jeszcze nie zmieniło.".into(), Some(out)))
+            Ok((tr("Podgląd gotowy. W grze nic się jeszcze nie zmieniło.").into(), Some(out)))
         }
         Job::Install => {
             if tools::game_running() {
-                return Err("Najpierw zamknij grę.".into());
+                return Err(tr("Najpierw zamknij grę.").into());
             }
             let out = generate(&s).map_err(err)?;
-            let saved = tools::backup_save().map_err(|e| format!("Nie mogę zrobić kopii save'a, więc nic nie zmieniam: {e:#}"))?;
+            let saved = tools::backup_save().map_err(|e| t!("Nie mogę zrobić kopii save'a, więc nic nie zmieniam: {e:#}", "Cannot back up the save, so nothing was changed: {e:#}"))?;
             install(&game, &out).map_err(err)?;
             tools::remember_applied(&game, &s).map_err(err)?;
-            let note = if saved { " Kopia save'a zrobiona." } else { " Uwaga: nie znalazłem save'a, więc nie ma kopii." };
-            Ok((format!("Ognisko rozpalone. Gra jest zrandomizowana, zacznij nową postać.{note}"), Some(out)))
+            // Historia to dodatek: jej błąd nie psuje udanej randomizacji.
+            let _ = extras::remember(&history_path(), win::local_time(), &s);
+            let note = if saved { tr(" Kopia save'a zrobiona.") } else { tr(" Uwaga: nie znalazłem save'a, więc nie ma kopii.") };
+            Ok((t!("Ognisko rozpalone. Gra jest zrandomizowana, zacznij nową postać.{note}", "Bonfire lit. The game is randomized, start a new character.{note}"), Some(out)))
         }
     }
 }
@@ -194,7 +220,7 @@ fn area_name(map: &str) -> &'static str {
         "m17_00" => "Duke's Archives / Crystal Cave",
         "m18_00" => "Kiln of the First Flame",
         "m18_01" => "Undead Asylum",
-        _ => "nieznany obszar",
+        _ => tr("nieznany obszar"),
     }
 }
 
@@ -207,7 +233,8 @@ fn ban_list<T: Ord + Clone>(
     banned: &mut BTreeSet<T>,
     matches: &dyn Fn(&str) -> bool,
 ) {
-    let header = format!("{title}  ({} zablokowanych)", items.iter().filter(|i| banned.contains(&i.0)).count());
+    let n = items.iter().filter(|i| banned.contains(&i.0)).count();
+    let header = t!("{name}  ({n} zablokowanych)", "{name}  ({n} banned)", name = tr(title));
     egui::CollapsingHeader::new(RichText::new(header).color(GOLD)).id_salt(title).open(open).show(ui, |ui| {
         ui.columns(2, |col| {
             for (n, (id, name)) in items.iter().filter(|i| matches(&i.1)).enumerate() {
@@ -265,6 +292,14 @@ fn help_text(title: &str) -> &'static str {
         "Presety" => "Gotowe zestawy. Chill: ułatwienia. Normalny: wszystko po trochu. Chaos: ostro i losowo.",
         "Seed" => "Ten sam seed i te same opcje dają zawsze ten sam wynik. Możesz go komuś wysłać.",
         "Twoje presety" => "Zapisz obecne opcje pod własną nazwą. Ta sama nazwa nadpisuje stary preset, × usuwa. Seed nie jest zapisywany.",
+        "Losowe miejsce startu" => "Po pokonaniu bossa Azylu kruk niesie cię do ogniska w Undead Burg, przy Andre albo w Darkroot Garden, a nie do Firelink. Stamtąd dojdziesz do Firelink pieszo. Nie testowane w długiej grze.",
+        "Losowi kupcy i kowale" => "Andre, kupcowa z dolnego Burga, Vamos i Ingward zamieniają się miejscami. Sklepy i flagi idą z nimi. Ich głosy mogą być ciche, bo dźwięk należy do mapy.",
+        "Historia seedów" => "Ostatnie randomizacje. „Wczytaj” ustawia tamten seed i opcje, potem kliknij RANDOMIZUJ.",
+        "Zgłoś błąd" => "Robi zip z seedem, opcjami, spoiler logiem i ostatnim raportem z wywałki gry. Nic nie jest wysyłane, plik dodajesz do zgłoszenia sam. Raport z wywałki to zrzut pamięci gry, może zawierać np. nick ze Steama.",
+        "Inne mody" => "Sprawdza, czy w folderze gry są ślady innych modów albo podmienione pliki.",
+        "Tracker dla OBS" => "Ten sam tracker w zwykłym oknie. W OBS dodaj „Przechwytywanie okna” i wybierz „DS1 Tracker (OBS)”.",
+        "Aktualizacje" => "Przy starcie apka pyta GitHuba o nową wersję. Pobiera ją dopiero po kliknięciu.",
+        "Ścieżka przejścia" => "W jakiej kolejności zdobywać klucze i bić bossów, krok po kroku. Po ponownym otwarciu apki kliknij Podgląd, wynik będzie ten sam.",
         _ => "",
     }
 }
@@ -275,7 +310,7 @@ fn help_mark(ui: &mut Ui, rect: Rect, title: &str) {
     let color = if resp.hovered() { GOLD } else { GOLD_DIM };
     ui.painter().circle_stroke(rect.center(), 8.0, Stroke::new(1.2, color));
     ui.painter().text(rect.center(), Align2::CENTER_CENTER, "?", FontId::proportional(13.0), color);
-    let text = help_text(title);
+    let text = tr(help_text(title));
     let tip = |ui: &mut Ui| {
         ui.set_max_width(300.0);
         ui.label(text);
@@ -313,23 +348,23 @@ fn toggle(ui: &mut Ui, on: &mut bool, title: &str, desc: &str) {
     if *on {
         p.add(egui::Shape::convex_polygon(diamond(4.0), if enabled { EMBER } else { GOLD_DIM }, Stroke::NONE));
     }
-    p.text(pos2(rect.left() + 30.0, c.y), Align2::LEFT_CENTER, title, FontId::proportional(16.0), if *on { TEXT } else { MUTED });
+    p.text(pos2(rect.left() + 30.0, c.y), Align2::LEFT_CENTER, tr(title), FontId::proportional(16.0), if *on { TEXT } else { MUTED });
     if !desc.is_empty() {
-        p.text(pos2(rect.left() + 30.0, c.y + 18.0), Align2::LEFT_CENTER, desc, FontId::proportional(12.5), MUTED);
+        p.text(pos2(rect.left() + 30.0, c.y + 18.0), Align2::LEFT_CENTER, tr(desc), FontId::proportional(12.5), MUTED);
     }
     help_mark(ui, Rect::from_center_size(pos2(full.right() - 13.0, c.y), vec2(20.0, 20.0)), title);
 }
 
 fn heading(ui: &mut Ui, text: &str) {
     ui.add_space(8.0);
-    ui.label(RichText::new(text).size(18.0).color(GOLD));
+    ui.label(RichText::new(tr(text)).size(18.0).color(GOLD));
     let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 6.0), Sense::hover());
     ui.painter().hline(r.x_range(), r.center().y, Stroke::new(1.0, GOLD_DIM));
 }
 
 fn button(ui: &mut Ui, text: &str, strong: bool) -> bool {
     let size = if strong { 19.0 } else { 15.0 };
-    let b = egui::Button::new(RichText::new(text).size(size).color(if strong { GOLD } else { TEXT }))
+    let b = egui::Button::new(RichText::new(tr(text)).size(size).color(if strong { GOLD } else { TEXT }))
         .fill(if strong { Color32::from_rgb(52, 28, 14) } else { PANEL })
         .stroke(Stroke::new(1.0, if strong { EMBER } else { GOLD_DIM }))
         .corner_radius(CornerRadius::same(2));
@@ -340,25 +375,25 @@ impl App {
     fn save_presets(&mut self) {
         let json = serde_json::to_string_pretty(&self.presets).unwrap_or_default();
         if let Err(e) = std::fs::write(presets_path(), json) {
-            self.status = (format!("Nie mogę zapisać presetów: {e}"), true);
+            self.status = (t!("Nie mogę zapisać presetów: {e}", "Cannot save presets: {e}"), true);
         }
     }
 
     /// Wiersz z własnymi presetami: wczytanie, usunięcie i zapis nowego.
     fn own_presets(&mut self, ui: &mut Ui) {
         ui.horizontal_wrapped(|ui| {
-            ui.label(RichText::new("Twoje:").color(MUTED));
+            ui.label(RichText::new(tr("Twoje:")).color(MUTED));
             help(ui, "Twoje presety");
             let (mut load, mut delete) = (None, None);
             for name in self.presets.keys() {
                 if button(ui, name, false) {
                     load = Some(name.clone());
                 }
-                if ui.small_button("×").on_hover_text(format!("Usuń preset „{name}”")).clicked() {
+                if ui.small_button("×").on_hover_text(t!("Usuń preset „{name}”", "Delete preset “{name}”")).clicked() {
                     delete = Some(name.clone());
                 }
             }
-            ui.add(egui::TextEdit::singleline(&mut self.preset_name).desired_width(130.0).hint_text("nazwa presetu"));
+            ui.add(egui::TextEdit::singleline(&mut self.preset_name).desired_width(130.0).hint_text(tr("nazwa presetu")));
             let name = self.preset_name.trim().to_string();
             ui.add_enabled_ui(!name.is_empty(), |ui| {
                 if button(ui, "Zapisz obecne", false) {
@@ -369,7 +404,7 @@ impl App {
                     self.presets.insert(name.clone(), s);
                     self.preset_name.clear();
                     self.save_presets();
-                    self.status = (format!("Zapisano preset „{name}”."), false);
+                    self.status = (t!("Zapisano preset „{name}”.", "Saved preset “{name}”."), false);
                 }
             });
             if let Some(s) = load.and_then(|n| self.presets.get(&n)) {
@@ -402,12 +437,12 @@ impl App {
         std::thread::spawn(move || {
             // Błąd programu (np. uszkodzony plik) nie może zostawić apki na „Pracuję…”.
             let result = std::panic::catch_unwind(|| run_job(job, s))
-                .unwrap_or_else(|_| Err("Nieoczekiwany błąd. Sprawdź pliki gry w Steamie (spójność plików).".into()));
+                .unwrap_or_else(|_| Err(tr("Nieoczekiwany błąd. Sprawdź pliki gry w Steamie (spójność plików).").into()));
             let _ = tx.send(result);
             ctx.request_repaint();
         });
         self.running = Some(rx);
-        self.status = ("Pracuję…".into(), false);
+        self.status = (tr("Pracuję…").into(), false);
     }
 
     fn poll(&mut self) {
@@ -415,7 +450,7 @@ impl App {
         let result = match rx.try_recv() {
             Ok(r) => r,
             Err(TryRecvError::Empty) => return,
-            Err(TryRecvError::Disconnected) => Err("Praca przerwana nieoczekiwanym błędem.".into()),
+            Err(TryRecvError::Disconnected) => Err(tr("Praca przerwana nieoczekiwanym błędem.").into()),
         };
         self.running = None;
         self.patched = is_patched(Path::new(&self.s.game_dir));
@@ -424,23 +459,25 @@ impl App {
                 self.status = (msg, false);
                 self.preview = out;
                 self.revealed.clear();
+                (self.path_done, self.path_hint) = (0, 0);
+                self.history = extras::load_history(&history_path());
             }
             Err(e) => self.status = (e, true),
         }
     }
 
     fn tabs(&mut self, ui: &mut Ui) {
-        let width = ui.available_width() / 5.0;
+        let width = ui.available_width() / 6.0;
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 0.0;
-            for (tab, name) in [(Tab::Items, "ITEMY"), (Tab::Enemies, "WROGOWIE"), (Tab::Fog, "FOGWALLE"), (Tab::Dlc, "DLC"), (Tab::Ban, "CZARNA LISTA")] {
+            for (tab, name) in [(Tab::Items, "ITEMY"), (Tab::Enemies, "WROGOWIE"), (Tab::Fog, "ŚWIAT"), (Tab::Dlc, "DLC"), (Tab::Ban, "CZARNA LISTA"), (Tab::More, "WIĘCEJ")] {
                 let (rect, resp) = ui.allocate_exact_size(vec2(width, 34.0), Sense::click());
                 if resp.clicked() {
                     self.tab = tab;
                 }
                 let active = self.tab == tab;
                 let color = if active || resp.hovered() { GOLD } else { MUTED };
-                ui.painter().text(rect.center(), Align2::CENTER_CENTER, name, FontId::proportional(17.0), color);
+                ui.painter().text(rect.center(), Align2::CENTER_CENTER, tr(name), FontId::proportional(16.0), color);
                 ui.painter().hline(rect.x_range(), rect.bottom() - 1.0, Stroke::new(if active { 2.0 } else { 1.0 }, if active { EMBER } else { GOLD_DIM }));
             }
         });
@@ -458,8 +495,8 @@ impl App {
                 toggle(ui, &mut s.shops, "Sklepy", "Towary zamieniają się między kupcami");
                 toggle(ui, &mut s.upgraded, "Ulepszone bronie", "Broń może wypaść już z plusem");
                 ui.add_enabled_ui(s.upgraded, |ui| {
-                    ui.add(egui::Slider::new(&mut s.upgrade_chance, 5..=100).text("szansa %"));
-                    ui.add(egui::Slider::new(&mut s.upgrade_max, 1..=15).text("najwyższy plus"));
+                    ui.add(egui::Slider::new(&mut s.upgrade_chance, 5..=100).text(tr("szansa %")));
+                    ui.add(egui::Slider::new(&mut s.upgrade_max, 1..=15).text(tr("najwyższy plus")));
                 });
                 heading(ui, "Klucze");
                 for (mode, title, desc) in [
@@ -473,7 +510,7 @@ impl App {
                         s.keys = mode;
                     }
                 }
-                ui.label(RichText::new("Klucze fabularne (Lordvessel, Lord Souls, cele i archiwum) zawsze zostają.").size(12.5).color(MUTED));
+                ui.label(RichText::new(tr("Klucze fabularne (Lordvessel, Lord Souls, cele i archiwum) zawsze zostają.")).size(12.5).color(MUTED));
 
                 let ui = &mut col[1];
                 heading(ui, "Postać na start");
@@ -494,7 +531,7 @@ impl App {
             toggle(&mut col[1], &mut s.cheap_upgrades, "Tanie ulepszenia", "Jeden materiał na poziom");
         });
         ui.horizontal(|ui| {
-            ui.label("Mnożnik dusz:");
+            ui.label(tr("Mnożnik dusz:"));
             help(ui, "Mnożnik dusz");
             for m in [1, 2, 3, 5, 10] {
                 ui.selectable_value(&mut s.souls_mult, m, format!("×{m}"));
@@ -519,7 +556,7 @@ impl App {
             toggle(ui, &mut s.easy_bosses, "Łatwi bossowie na początku", "W Azylu i na moście Taurusa tylko Asylum, Taurus albo Capra");
         });
         ui.add_space(6.0);
-        ui.label(RichText::new("Bed of Chaos, Four Kings i Ceaseless Discharge zawsze zostają: ich walka to sama arena albo kilka postaci naraz.").size(13.0).color(MUTED));
+        ui.label(RichText::new(tr("Bed of Chaos, Four Kings i Ceaseless Discharge zawsze zostają: ich walka to sama arena albo kilka postaci naraz.")).size(13.0).color(MUTED));
     }
     fn dlc_tab(&mut self, ui: &mut Ui) {
         let s = &mut self.s;
@@ -528,7 +565,7 @@ impl App {
         toggle(ui, &mut s.dlc_enemies, "DLC: wrogowie", "Zwykli wrogowie w DLC też się zamieniają");
         toggle(ui, &mut s.dlc_bosses, "DLC: bossowie", "Sanctuary Guardian, Artorias, Manus i Kalameet");
         ui.add_space(6.0);
-        ui.label(RichText::new("Działa razem z włącznikami z pozostałych zakładek. Przy bossach z DLC wyłączonych nie pojawią się też na arenach z podstawki.").size(13.0).color(MUTED));
+        ui.label(RichText::new(tr("Działa razem z włącznikami z pozostałych zakładek. Przy bossach z DLC wyłączonych nie pojawią się też na arenach z podstawki.")).size(13.0).color(MUTED));
     }
 
     fn fog_tab(&mut self, ui: &mut Ui) {
@@ -539,18 +576,21 @@ impl App {
             toggle(ui, &mut s.fog_safety, "Bezpiecznik", "Co drugie przejście przez tę samą mgłę działa normalnie");
         });
         ui.add_space(6.0);
-        ui.label("Wchodzisz w mgłę i po ekranie ładowania wychodzisz przy innej. Wracając przez tamtą, lądujesz z powrotem przy pierwszej.");
-        ui.label(RichText::new("Mgły bossów i mgła w Azylu zostają bez zmian. Zacznij nową postać: mgły już raz przekroczone na starym zapisie mogą się zachowywać różnie.").size(13.0).color(MUTED));
+        ui.label(tr("Wchodzisz w mgłę i po ekranie ładowania wychodzisz przy innej. Wracając przez tamtą, lądujesz z powrotem przy pierwszej."));
+        ui.label(RichText::new(tr("Mgły bossów i mgła w Azylu zostają bez zmian. Zacznij nową postać: mgły już raz przekroczone na starym zapisie mogą się zachowywać różnie.")).size(13.0).color(MUTED));
+        heading(ui, "Start i mieszkańcy");
+        toggle(ui, &mut s.random_start, "Losowe miejsce startu", "Po Azylu lądujesz przy innym ognisku");
+        toggle(ui, &mut s.random_npcs, "Losowi kupcy i kowale", "Andre, Vamos, Ingward i kupcowa zamieniają się miejscami");
     }
 
     fn ban_tab(&mut self, ui: &mut Ui) {
-        ui.label("Zaznaczone nie pojawią się w zrandomizowanej grze.");
-        ui.label(RichText::new("Działa razem z włącznikami: bossowie z Boss Randomizerem, wrogowie z Enemy Randomizerem, bronie z Item Randomizerem.").size(13.0).color(MUTED));
+        ui.label(tr("Zaznaczone nie pojawią się w zrandomizowanej grze."));
+        ui.label(RichText::new(tr("Działa razem z włącznikami: bossowie z Boss Randomizerem, wrogowie z Enemy Randomizerem, bronie z Item Randomizerem.")).size(13.0).color(MUTED));
         let total = self.s.banned_bosses.len() + self.s.banned_enemies.len() + self.s.banned_weapons.len();
         ui.horizontal(|ui| {
-            ui.label(RichText::new("Szukaj").color(GOLD));
+            ui.label(RichText::new(tr("Szukaj")).color(GOLD));
             ui.add(egui::TextEdit::singleline(&mut self.ban_filter).desired_width(220.0));
-            if total > 0 && button(ui, &format!("Wyczyść listę ({total})"), false) {
+            if total > 0 && button(ui, &t!("Wyczyść listę ({total})", "Clear list ({total})"), false) {
                 self.s.banned_bosses.clear();
                 self.s.banned_enemies.clear();
                 self.s.banned_weapons.clear();
@@ -572,13 +612,13 @@ impl App {
 
         let bosses: Vec<(String, String)> = BOSSES.iter().map(|b| (b.name.to_string(), b.name.to_string())).collect();
         let foes: Vec<(String, String)> = enemies::NAMES.iter().map(|e| (e.0.to_string(), e.1.to_string())).collect();
-        ui.label(RichText::new("Pyromancy Flame zostaje nawet zablokowany: to jedyny płomień w grze.").size(12.5).color(MUTED));
+        ui.label(RichText::new(tr("Pyromancy Flame zostaje nawet zablokowany: to jedyny płomień w grze.")).size(12.5).color(MUTED));
         ban_list(ui, "Bossowie", open, &bosses, &mut self.s.banned_bosses, &matches);
         ban_list(ui, "Zwykli wrogowie", open, &foes, &mut self.s.banned_enemies, &matches);
         match &self.weapons {
             Some(w) => ban_list(ui, "Bronie i tarcze", open, w, &mut self.s.banned_weapons, &matches),
             None => {
-                ui.label("Lista broni pojawi się po wskazaniu folderu gry.");
+                ui.label(tr("Lista broni pojawi się po wskazaniu folderu gry."));
             }
         }
     }
@@ -590,9 +630,9 @@ impl App {
             return;
         }
         ui.horizontal(|ui| {
-            ui.label(RichText::new("Czego szukasz?").color(GOLD));
+            ui.label(RichText::new(tr("Czego szukasz?")).color(GOLD));
             help(ui, "Czego szukasz?");
-            if ui.add(egui::TextEdit::singleline(&mut self.search).desired_width(240.0).hint_text("np. Blighttown Key")).changed() {
+            if ui.add(egui::TextEdit::singleline(&mut self.search).desired_width(240.0).hint_text(tr("np. Blighttown Key"))).changed() {
                 self.revealed.clear();
             }
         });
@@ -602,22 +642,22 @@ impl App {
         }
         let found: Vec<usize> = (0..out.hints.len()).filter(|&i| out.hints[i].item.to_lowercase().contains(&wanted)).collect();
         if found.is_empty() {
-            ui.label("Nie ma tego w znajdźkach i nagrodach (może być w sklepie, w gifcie albo na klasie).");
+            ui.label(tr("Nie ma tego w znajdźkach i nagrodach (może być w sklepie, w gifcie albo na klasie)."));
         }
         for &i in found.iter().take(15) {
             let hint = &out.hints[i];
-            let area = hint.map.as_deref().map_or("nagroda od postaci albo za wydarzenie", area_name);
+            let area = hint.map.as_deref().map_or(tr("nagroda od postaci albo za wydarzenie"), area_name);
             ui.horizontal_wrapped(|ui| {
                 ui.label(format!("{}: {area}", hint.item));
                 if self.revealed.contains(&i) {
-                    ui.label(RichText::new(format!("tam, gdzie w oryginale leży {}", hint.instead)).color(EMBER));
-                } else if ui.small_button("Dokładniej").clicked() {
+                    ui.label(RichText::new(t!("tam, gdzie w oryginale leży {x}", "where {x} lies in the original game", x = hint.instead)).color(EMBER));
+                } else if ui.small_button(tr("Dokładniej")).clicked() {
                     self.revealed.insert(i);
                 }
             });
         }
         if found.len() > 15 {
-            ui.label(format!("…i jeszcze {}. Doprecyzuj nazwę.", found.len() - 15));
+            ui.label(t!("…i jeszcze {n}. Doprecyzuj nazwę.", "…and {n} more. Type a longer name.", n = found.len() - 15));
         }
     }
 
@@ -633,11 +673,11 @@ impl App {
             if button(ui, label, false) {
                 if armed {
                     self.status = match tools::restore_save() {
-                        Ok(()) => ("Save przywrócony z ostatniej kopii.".into(), false),
+                        Ok(()) => (tr("Save przywrócony z ostatniej kopii.").into(), false),
                         Err(e) => (format!("{e:#}"), true),
                     };
                 } else {
-                    self.status = ("Obecny save zastąpi ostatnia kopia sprzed randomizacji. Kliknij jeszcze raz.".into(), false);
+                    self.status = (tr("Obecny save zastąpi ostatnia kopia sprzed randomizacji. Kliknij jeszcze raz.").into(), false);
                 }
                 self.restore_save_armed = (!armed).then(Instant::now);
             }
@@ -650,20 +690,20 @@ impl App {
                 match tools::share_code(&self.s) {
                     Ok(code) => {
                         ui.ctx().copy_text(code);
-                        self.status = ("Kod skopiowany. Kumpel wkleja go u siebie i klika RANDOMIZUJ.".into(), false);
+                        self.status = (tr("Kod skopiowany. Kumpel wkleja go u siebie i klika RANDOMIZUJ.").into(), false);
                     }
                     Err(e) => self.status = (format!("{e:#}"), true),
                 }
             }
             help(ui, "Kopiuj kod");
-            ui.add(egui::TextEdit::singleline(&mut self.code).desired_width(150.0).hint_text("wklej kod"));
+            ui.add(egui::TextEdit::singleline(&mut self.code).desired_width(150.0).hint_text(tr("wklej kod")));
             let running = self.tracker_running();
             if button(ui, if running { "Zamknij tracker" } else { "Tracker" }, false) {
                 if running {
                     self.stop_tracker();
                 } else {
                     self.status = match self.start_tracker() {
-                        Ok(()) => ("Tracker pokaże się w rogu okna gry. F8 lista, F9 róg, F10 zamyka.".into(), false),
+                        Ok(()) => (tr("Tracker pokaże się w rogu okna gry. F8 lista, F9 róg, F10 zamyka.").into(), false),
                         Err(e) => (e, true),
                     };
                 }
@@ -675,7 +715,7 @@ impl App {
                         self.s = s;
                         self.code.clear();
                         self.preview = None;
-                        self.status = ("Wczytano kod. Teraz RANDOMIZUJ.".into(), false);
+                        self.status = (tr("Wczytano kod. Teraz RANDOMIZUJ.").into(), false);
                     }
                     Err(e) => self.status = (format!("{e:#}"), true),
                 }
@@ -697,7 +737,7 @@ impl App {
         let child = std::process::Command::new(exe)
             .args(["--overlay", &self.s.game_dir])
             .spawn()
-            .map_err(|e| format!("Nie mogę uruchomić trackera: {e}"))?;
+            .map_err(|e| t!("Nie mogę uruchomić trackera: {e}", "Cannot start the tracker: {e}"))?;
         self.tracker = Some(child);
         Ok(())
     }
@@ -717,18 +757,18 @@ impl App {
             tools::not_current(&game, &self.s)
         };
         self.status = if tools::game_running() {
-            ("Gra już działa.".into(), true)
+            (tr("Gra już działa.").into(), true)
         } else if let Some(problem) = problem.filter(|_| self.play_warned.as_ref() != Some(&self.s)) {
             self.play_warned = Some(self.s.clone());
-            (format!("{problem} Kliknij GRAJ jeszcze raz, żeby odpalić mimo to."), true)
+            (t!("{problem} Kliknij GRAJ jeszcze raz, żeby odpalić mimo to.", "{problem} Click PLAY again to start anyway.", problem = tr(problem)), true)
         } else {
             self.play_warned = None;
             // Tracker czyta randomizację w chwili startu, więc zawsze od nowa.
             self.stop_tracker();
             let tracker = self.start_tracker();
             match tools::launch() {
-                Ok(()) if tracker.is_err() => ("Odpalam grę, ale tracker nie wystartował.".into(), true),
-                Ok(()) => ("Odpalam grę przez Steam, tracker w prawym górnym rogu (F8, F9, F10). Pamiętaj o trybie offline.".into(), false),
+                Ok(()) if tracker.is_err() => (tr("Odpalam grę, ale tracker nie wystartował.").into(), true),
+                Ok(()) => (tr("Odpalam grę przez Steam, tracker w prawym górnym rogu (F8, F9, F10). Pamiętaj o trybie offline.").into(), false),
                 Err(e) => (format!("{e:#}"), true),
             }
         };
@@ -740,6 +780,7 @@ impl App {
         }
         heading(ui, "Co wypadło");
         self.search_box(ui);
+        self.path_box(ui);
         let Some(out) = &self.preview else { return };
         ui.horizontal(|ui| {
             if button(ui, "Kopiuj klasy i gifty", false) {
@@ -755,13 +796,13 @@ impl App {
             if button(ui, "Kopiuj wszystko", false) {
                 ui.ctx().copy_text(out.spoiler.clone());
             }
-            ui.label(RichText::new("Tekst można też zaznaczyć myszką i wcisnąć Ctrl+C.").size(12.5).color(MUTED));
+            ui.label(RichText::new(tr("Tekst można też zaznaczyć myszką i wcisnąć Ctrl+C.")).size(12.5).color(MUTED));
         });
         for line in &out.summary {
             ui.label(line);
         }
         if !out.classes.is_empty() {
-            egui::CollapsingHeader::new("Klasy").default_open(true).show(ui, |ui| {
+            egui::CollapsingHeader::new(tr("Klasy")).default_open(true).show(ui, |ui| {
                 for (class, lines) in &out.classes {
                     ui.label(RichText::new(class).color(GOLD));
                     ui.label(RichText::new(lines.join(" · ")).size(13.0));
@@ -769,32 +810,227 @@ impl App {
             });
         }
         if !out.bosses.is_empty() {
-            egui::CollapsingHeader::new("Bossowie (arena -> kto na niej stoi)").show(ui, |ui| {
+            egui::CollapsingHeader::new(tr("Bossowie (arena -> kto na niej stoi)")).show(ui, |ui| {
                 for line in &out.bosses {
                     ui.label(line);
                 }
             });
         }
         if !out.fogs.is_empty() {
-            egui::CollapsingHeader::new("Fogwalle (która z którą)").show(ui, |ui| {
+            egui::CollapsingHeader::new(tr("Fogwalle (która z którą)")).show(ui, |ui| {
                 for line in &out.fogs {
                     ui.label(line);
                 }
             });
         }
         if !out.gifts.is_empty() {
-            egui::CollapsingHeader::new("Starting gifty (w kolejności z menu)").show(ui, |ui| {
+            egui::CollapsingHeader::new(tr("Starting gifty (w kolejności z menu)")).show(ui, |ui| {
                 for (i, g) in out.gifts.iter().enumerate() {
                     ui.label(format!("{}. {g}", i + 1));
                 }
             });
         }
-        egui::CollapsingHeader::new("Spoiler log (nie zaglądaj, jeśli chcesz niespodzianki)").show(ui, |ui| {
-            if ui.button("Kopiuj cały log").clicked() {
+        egui::CollapsingHeader::new(tr("Spoiler log (nie zaglądaj, jeśli chcesz niespodzianki)")).show(ui, |ui| {
+            if ui.button(tr("Kopiuj cały log")).clicked() {
                 ui.ctx().copy_text(out.spoiler.clone());
             }
             egui::ScrollArea::vertical().scroll_source(egui::scroll_area::ScrollSource::SCROLL_BAR | egui::scroll_area::ScrollSource::MOUSE_WHEEL).id_salt("spoiler").max_height(260.0).show(ui, |ui| {
                 ui.label(RichText::new(&out.spoiler).size(12.5));
+            });
+        });
+    }
+
+    /// Ścieżka przejścia odsłaniana krok po kroku.
+    fn path_box(&mut self, ui: &mut Ui) {
+        let Some(out) = &self.preview else { return };
+        if out.hints.is_empty() {
+            return;
+        }
+        egui::CollapsingHeader::new(tr("Ścieżka przejścia")).show(ui, |ui| {
+            help(ui, "Ścieżka przejścia");
+            let last = path::STEPS.len() - 1;
+            for (i, &(pl, en, key)) in path::STEPS.iter().enumerate().take(self.path_done.min(last) + 1) {
+                let current = i == self.path_done;
+                let goal = if lang::english() { en } else { pl };
+                ui.label(RichText::new(format!("{}. {goal}", i + 1)).color(if current { TEXT } else { MUTED }));
+                let Some(key) = key.filter(|_| current) else { continue };
+                ui.horizontal_wrapped(|ui| {
+                    ui.label(RichText::new(t!("Potrzebny: {key}", "You need: {key}")).color(GOLD));
+                    let hint = out.hints.iter().find(|h| h.item == key);
+                    let area = hint.map_or(tr("tam, gdzie w oryginale"), |h| h.map.as_deref().map_or(tr("nagroda od postaci albo za wydarzenie"), area_name));
+                    if self.path_hint >= 1 {
+                        ui.label(area);
+                    }
+                    if self.path_hint >= 2
+                        && let Some(h) = hint
+                    {
+                        ui.label(RichText::new(t!("tam, gdzie w oryginale leży {x}", "where {x} lies in the original game", x = h.instead)).color(EMBER));
+                    }
+                    let more = self.path_hint == 0 || (self.path_hint == 1 && hint.is_some());
+                    if more && ui.small_button(tr(if self.path_hint == 0 { "Gdzie?" } else { "Dokładniej" })).clicked() {
+                        self.path_hint += 1;
+                    }
+                });
+            }
+            ui.horizontal(|ui| {
+                if self.path_done > 0 && button(ui, "Wstecz", false) {
+                    (self.path_done, self.path_hint) = (self.path_done - 1, 0);
+                }
+                if self.path_done < last && button(ui, "Zrobione, dalej", false) {
+                    (self.path_done, self.path_hint) = (self.path_done + 1, 0);
+                }
+            });
+        });
+    }
+
+    fn more_tab(&mut self, ui: &mut Ui) {
+        heading(ui, "Historia seedów");
+        ui.horizontal(|ui| {
+            help(ui, "Historia seedów");
+            let note = if self.history.is_empty() { tr("Jeszcze nic nie randomizowałeś tą wersją.") } else { "" };
+            ui.label(RichText::new(note).color(MUTED));
+        });
+        let mut load = None;
+        for (i, e) in self.history.iter().enumerate() {
+            ui.horizontal(|ui| {
+                if ui.small_button(tr("Wczytaj")).clicked() {
+                    load = Some(i);
+                }
+                ui.label(format!("{}  ·  seed {}  ·  {}", e.when, e.settings.seed, extras::summary(&e.settings)));
+            });
+        }
+        if let Some(e) = load.and_then(|i| self.history.get(i)) {
+            let game_dir = std::mem::take(&mut self.s.game_dir);
+            self.s = Settings { game_dir, ..e.settings.clone() };
+            self.preview = None;
+            self.status = (tr("Wczytano z historii. Teraz RANDOMIZUJ.").into(), false);
+        }
+
+        heading(ui, "Zgłoś błąd");
+        ui.horizontal(|ui| {
+            if button(ui, "Przygotuj zgłoszenie", false) {
+                self.report();
+            }
+            if button(ui, "Otwórz zgłoszenia na GitHubie", false) {
+                let _ = std::process::Command::new("explorer").arg("https://github.com/LarpClient/ds1-randomizer/issues/new").spawn();
+            }
+            help(ui, "Zgłoś błąd");
+        });
+
+        heading(ui, "Inne mody w folderze gry");
+        ui.horizontal(|ui| {
+            if button(ui, "Sprawdź ponownie", false) {
+                self.mods_for.clear();
+            }
+            help(ui, "Inne mody");
+            let note = if self.mods.is_empty() { tr("Nie widzę śladów innych modów.") } else { "" };
+            ui.label(RichText::new(note).color(MUTED));
+        });
+        for line in &self.mods {
+            ui.label(RichText::new(line).color(EMBER));
+        }
+        if !self.mods.is_empty() {
+            ui.label(RichText::new(tr("Żeby wrócić do czystej gry: przywróć oryginał, potem w Steamie sprawdź spójność plików.")).size(13.0).color(MUTED));
+        }
+
+        heading(ui, "Tracker dla OBS");
+        ui.horizontal(|ui| {
+            if button(ui, "Otwórz okno trackera", false) {
+                self.status = match self.open_obs() {
+                    Ok(()) => (tr("Okno „DS1 Tracker (OBS)” otwarte.").into(), false),
+                    Err(e) => (e, true),
+                };
+            }
+            help(ui, "Tracker dla OBS");
+        });
+
+        heading(ui, "Aktualizacje");
+        ui.horizontal(|ui| {
+            let mut on = !self.prefs.no_update_check;
+            if ui.checkbox(&mut on, tr("Sprawdzaj przy starcie")).changed() {
+                self.prefs.no_update_check = !on;
+                self.prefs.save(&prefs_path());
+            }
+            if button(ui, "Sprawdź teraz", false) {
+                self.check_updates(ui.ctx());
+                self.status = (tr("Sprawdzam…").into(), false);
+            }
+            help(ui, "Aktualizacje");
+        });
+        ui.label(RichText::new(format!("{} {}", tr("Wersja"), env!("CARGO_PKG_VERSION"))).color(MUTED));
+    }
+
+    fn report(&mut self) {
+        let game = PathBuf::from(&self.s.game_dir);
+        // Liczy się to, z czym gra jest zrandomizowana, a nie to, co przestawione potem.
+        let settings = tools::applied_settings(&game).unwrap_or_else(|| self.s.clone());
+        let folder = settings_path().with_file_name("zgloszenia");
+        self.status = match extras::bug_report(&game, &settings, &folder) {
+            Ok((file, dump)) => {
+                let mut open = std::process::Command::new("explorer");
+                #[cfg(windows)]
+                std::os::windows::process::CommandExt::raw_arg(&mut open, format!("/select,\"{}\"", file.display()));
+                let _ = open.spawn();
+                let extra = if dump { tr(" Jest w nim raport z wywałki gry.") } else { "" };
+                (t!("Zapisane: {f}. Dodaj ten plik do zgłoszenia.{extra}", "Saved: {f}. Attach this file to the report.{extra}", f = file.display()), false)
+            }
+            Err(e) => (format!("{e:#}"), true),
+        };
+    }
+
+    fn open_obs(&mut self) -> Result<(), String> {
+        check_game(Path::new(&self.s.game_dir)).map_err(|e| format!("{e:#}"))?;
+        let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+        std::process::Command::new(exe)
+            .args(["--overlay", &self.s.game_dir, "--window"])
+            .spawn()
+            .map(|_| ())
+            .map_err(|e| t!("Nie mogę uruchomić trackera: {e}", "Cannot start the tracker: {e}"))
+    }
+
+    fn check_updates(&mut self, ctx: &egui::Context) {
+        let (tx, rx) = channel();
+        let ctx = ctx.clone();
+        std::thread::spawn(move || {
+            let _ = tx.send(update::check());
+            ctx.request_repaint();
+        });
+        self.checking = Some(rx);
+    }
+
+    fn poll_updates(&mut self, ctx: &egui::Context) {
+        if let Some(found) = self.checking.as_ref().and_then(|r| r.try_recv().ok()) {
+            self.checking = None;
+            if found.is_none() && self.status.0 == tr("Sprawdzam…") {
+                self.status = (tr("Masz najnowszą wersję (albo brak sieci).").into(), false);
+            }
+            self.newer = found;
+        }
+        if let Some(done) = self.updating.as_ref().and_then(|r| r.try_recv().ok()) {
+            self.updating = None;
+            match done.and_then(|exe| std::process::Command::new(exe).spawn().map_err(|e| e.to_string())) {
+                Ok(_) => ctx.send_viewport_cmd(egui::ViewportCommand::Close),
+                Err(e) => self.status = (e, true),
+            }
+        }
+    }
+
+    fn update_bar(&mut self, ui: &mut Ui) {
+        let Some(release) = self.newer.clone() else { return };
+        ui.horizontal(|ui| {
+            ui.label(RichText::new(t!("Jest nowa wersja {v}.", "Version {v} is available.", v = release.version)).color(EMBER));
+            ui.add_enabled_ui(self.updating.is_none() && self.running.is_none(), |ui| {
+                if button(ui, "Zaktualizuj", false) {
+                    self.stop_tracker();
+                    let (tx, rx) = channel();
+                    let ctx = ui.ctx().clone();
+                    std::thread::spawn(move || {
+                        let _ = tx.send(update::install(&release).map_err(|e| format!("{e:#}")));
+                        ctx.request_repaint();
+                    });
+                    self.updating = Some(rx);
+                    self.status = (tr("Pobieram aktualizację…").into(), false);
+                }
             });
         });
     }
@@ -857,6 +1093,13 @@ impl eframe::App for App {
         self.poll();
         ctx.request_repaint_after(std::time::Duration::from_secs(3));
         self.screenshot(&ctx);
+        self.poll_updates(&ctx);
+        if self.mods_for != self.s.game_dir {
+            self.mods_for = self.s.game_dir.clone();
+            let game = Path::new(&self.s.game_dir);
+            self.mods = if check_game(game).is_ok() { extras::foreign_mods(game) } else { Vec::new() };
+            self.mods_armed = false;
+        }
 
         let full = root.max_rect();
         let painter = root.painter().clone();
@@ -877,13 +1120,30 @@ impl eframe::App for App {
             ui.painter().text(r.center_top() + vec2(0.0, 22.0), Align2::CENTER_CENTER, "DARK SOULS  RANDOMIZER", FontId::new(34.0, FontFamily::Proportional), GOLD);
             ui.painter().text(r.center_top() + vec2(0.0, 50.0), Align2::CENTER_CENTER, "— Larp edition · Remastered —", FontId::proportional(14.0), MUTED);
 
+            let corner = Rect::from_min_size(pos2(r.right() - 44.0, r.top() + 2.0), vec2(40.0, 24.0));
+            // Sam rysunek i klik: zwykły przycisk przesunąłby zakładki na tytuł.
+            let flag = ui.interact(corner, ui.scope_id().with("lang"), Sense::click());
+            let color = if flag.hovered() { GOLD } else { GOLD_DIM };
+            ui.painter().rect_stroke(corner, CornerRadius::same(2), Stroke::new(1.0, color), egui::StrokeKind::Inside);
+            ui.painter().text(corner.center(), Align2::CENTER_CENTER, if lang::english() { "PL" } else { "EN" }, FontId::proportional(15.0), GOLD);
+            if flag.clicked() {
+                self.prefs.english = !self.prefs.english;
+                lang::set_english(self.prefs.english);
+                self.prefs.save(&prefs_path());
+                // Wyniki i opisy modów są już napisane w poprzednim języku.
+                self.preview = None;
+                self.mods_for.clear();
+                self.status = (tr("Ustaw opcje i kliknij RANDOMIZUJ.").into(), false);
+            }
+            self.update_bar(ui);
+
             if outdated(self.started) {
-                let warn = "Masz otwartą STARĄ wersję. Zamknij apkę i uruchom ją jeszcze raz.";
+                let warn = tr("Masz otwartą STARĄ wersję. Zamknij apkę i uruchom ją jeszcze raz.");
                 ui.vertical_centered(|ui| ui.label(RichText::new(warn).size(17.0).color(Color32::from_rgb(228, 90, 70))));
             }
             self.tabs(ui);
             ui.horizontal(|ui| {
-                ui.label(RichText::new("Presety:").color(MUTED));
+                ui.label(RichText::new(tr("Presety:")).color(MUTED));
                 help(ui, "Presety");
                 for name in ["Chill", "Normalny", "Chaos"] {
                     if button(ui, name, false) {
@@ -906,13 +1166,14 @@ impl eframe::App for App {
                     Tab::Fog => self.fog_tab(ui),
                     Tab::Dlc => self.dlc_tab(ui),
                     Tab::Ban => self.ban_tab(ui),
+                    Tab::More => self.more_tab(ui),
                 }
                 self.preview_box(ui);
             });
 
             ui.separator();
             ui.horizontal(|ui| {
-                ui.label(RichText::new("Folder gry").color(MUTED));
+                ui.label(RichText::new(tr("Folder gry")).color(MUTED));
                 if ui.add(egui::TextEdit::singleline(&mut self.s.game_dir).desired_width(f32::INFINITY)).changed() {
                     self.patched = is_patched(Path::new(&self.s.game_dir));
                 }
@@ -920,7 +1181,7 @@ impl eframe::App for App {
             ui.horizontal(|ui| {
                 ui.label(RichText::new("Seed").color(GOLD));
                 help(ui, "Seed");
-                ui.add(egui::TextEdit::singleline(&mut self.s.seed).desired_width(180.0).hint_text("puste = losowy"));
+                ui.add(egui::TextEdit::singleline(&mut self.s.seed).desired_width(180.0).hint_text(tr("puste = losowy")));
                 if button(ui, "Losuj seed", false) {
                     self.s.seed = random_seed();
                 }
@@ -930,7 +1191,18 @@ impl eframe::App for App {
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     ui.add_enabled_ui(self.running.is_none(), |ui| {
                         if button(ui, "RANDOMIZUJ", true) {
-                            self.start(Job::Install, &ctx);
+                            // Przy cudzym modzie najpierw ostrzegamy, raz dla danego zestawu śladów.
+                            if !self.mods.is_empty() && self.mods != self.prefs.mods_seen && !self.mods_armed {
+                                self.mods_armed = true;
+                                self.tab = Tab::More;
+                                self.status = (tr("W folderze gry są ślady innego moda (lista w zakładce). Kliknij RANDOMIZUJ jeszcze raz, żeby mimo to.").into(), true);
+                            } else {
+                                if !self.mods.is_empty() {
+                                    self.prefs.mods_seen = self.mods.clone();
+                                    self.prefs.save(&prefs_path());
+                                }
+                                self.start(Job::Install, &ctx);
+                            }
                         }
                         if button(ui, "Podgląd", false) {
                             self.start(Job::Preview, &ctx);
@@ -946,7 +1218,7 @@ impl eframe::App for App {
             self.tools_bar(ui);
             let (msg, bad) = &self.status;
             ui.label(RichText::new(msg).color(if *bad { Color32::from_rgb(228, 90, 70) } else { TEXT }));
-            ui.label(RichText::new("Po randomizacji graj tylko OFFLINE (ryzyko bana).").size(12.5).color(EMBER));
+            ui.label(RichText::new(tr("Po randomizacji graj tylko OFFLINE (ryzyko bana).")).size(12.5).color(EMBER));
         });
         // Zapis po zmianie, ale nie w trakcie przeciągania suwaka ani przy zrzutach okna.
         if self.shot.is_none() && self.s != self.saved && !ctx.input(|i| i.pointer.any_down()) {
@@ -980,6 +1252,8 @@ fn style(ctx: &egui::Context) {
 
 fn main() -> eframe::Result {
     let args: Vec<String> = std::env::args().skip(1).collect();
+    let prefs = Prefs::load(&prefs_path());
+    lang::set_english(prefs.english || args.iter().any(|a| a == "--en"));
     if args.first().map(String::as_str) == Some("--overlay") {
         return overlay::run(&args[1..]);
     }
@@ -997,6 +1271,7 @@ fn main() -> eframe::Result {
         Some("fog") => Tab::Fog,
         Some("dlc") => Tab::Dlc,
         Some("ban") => Tab::Ban,
+        Some("more") => Tab::More,
         _ => Tab::Items,
     };
     let hover = match (args.get(3).and_then(|x| x.parse().ok()), args.get(4).and_then(|y| y.parse().ok())) {
@@ -1018,11 +1293,15 @@ fn main() -> eframe::Result {
             style(&cc.egui_ctx);
             let patched = is_patched(Path::new(&s.game_dir));
             let status = if s.game_dir.is_empty() {
-                ("Nie znalazłem gry. Wklej ścieżkę do folderu DARK SOULS REMASTERED.".to_string(), true)
+                (tr("Nie znalazłem gry. Wklej ścieżkę do folderu DARK SOULS REMASTERED.").to_string(), true)
             } else {
-                ("Ustaw opcje i kliknij RANDOMIZUJ.".to_string(), false)
+                (tr("Ustaw opcje i kliknij RANDOMIZUJ.").to_string(), false)
             };
-            Ok(Box::new(App { started: std::time::SystemTime::now(), search: String::new(), revealed: BTreeSet::new(), code: String::new(), ban_filter: String::new(), weapons: None, play_warned: None, restore_save_armed: None, saved: s.clone(), tracker: None, s, presets: load_presets(), preset_name: String::new(), tab, status, preview: None, running: None, patched, shot, hover, drag }))
+            let mut app = App { prefs, history: extras::load_history(&history_path()), mods: Vec::new(), mods_for: String::new(), mods_armed: false, checking: None, newer: None, updating: None, path_done: 0, path_hint: 0, started: std::time::SystemTime::now(), search: String::new(), revealed: BTreeSet::new(), code: String::new(), ban_filter: String::new(), weapons: None, play_warned: None, restore_save_armed: None, saved: s.clone(), tracker: None, s, presets: load_presets(), preset_name: String::new(), tab, status, preview: None, running: None, patched, shot, hover, drag };
+            if app.shot.is_none() && !app.prefs.no_update_check {
+                app.check_updates(&cc.egui_ctx);
+            }
+            Ok(Box::new(app))
         }),
     )
 }

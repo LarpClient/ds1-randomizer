@@ -1,6 +1,6 @@
 //! Nakładka z trackerem: osobne okno bez ramki, przepuszczające kliknięcia.
 
-use ds1_randomizer::{tracker, win};
+use ds1_randomizer::{lang::tr, t, tracker, win};
 use eframe::egui::{self, Align2, Color32, CornerRadius, FontId, Rect, Stroke, pos2, vec2};
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
@@ -50,6 +50,8 @@ struct Overlay {
     demo: bool,
     /// Do testów: widoczna także bez gry na wierzchu.
     always: bool,
+    /// Zwykłe okno (dla OBS) zamiast nakładki na grze.
+    window: bool,
     shot: Option<(PathBuf, u32)>,
 }
 
@@ -80,7 +82,7 @@ impl Overlay {
     /// Po zamknięciu gry nakładka znika; nie czeka też na nią w nieskończoność.
     fn abandoned(&self) -> bool {
         let patience = if self.seen_game { 15 } else { 600 };
-        !self.demo && self.pid.is_none() && self.last_seen.elapsed() >= Duration::from_secs(patience)
+        !self.demo && !self.window && self.pid.is_none() && self.last_seen.elapsed() >= Duration::from_secs(patience)
     }
 
     fn hotkeys(&mut self, ctx: &egui::Context) {
@@ -91,7 +93,7 @@ impl Overlay {
             self.keys_held[i] = down;
         }
         // Skróty działają tylko, gdy gra jest na wierzchu.
-        if !self.pid.is_some_and(win::in_front) {
+        if self.window || !self.pid.is_some_and(win::in_front) {
             return;
         }
         if pressed[0] {
@@ -134,7 +136,7 @@ impl Overlay {
     }
 
     fn visible(&self) -> bool {
-        self.demo || (self.view != View::Hidden && self.pid.is_some_and(|p| self.always || win::in_front(p)))
+        self.window || self.demo || (self.view != View::Hidden && self.pid.is_some_and(|p| self.always || win::in_front(p)))
     }
 
     fn paint(&self, painter: &egui::Painter, area: Rect) {
@@ -150,30 +152,29 @@ impl Overlay {
         };
         painter.rect_filled(area, CornerRadius::same(4), BACK);
         let origin = area.min + vec2(12.0, 14.0);
+        let count = |v: &[bool]| format!("{}/{}", v.iter().filter(|&&x| x).count(), v.len());
         let Some((fights, keys)) = &self.state else {
-            text(origin, "Tracker czeka na wczytanie postaci", 13.0, MUTED);
+            text(origin, tr("Tracker czeka na wczytanie postaci"), 13.0, MUTED);
             return;
         };
-        let count = |v: &[bool]| format!("{}/{}", v.iter().filter(|&&x| x).count(), v.len());
-        text(origin, &format!("Bossowie {}   ·   Klucze {}", count(fights), count(keys)), 15.0, GOLD);
-        text(origin + vec2(0.0, 18.0), "F8 lista   F9 róg   F10 zamknij", 11.0, MUTED);
-        if self.view != View::Full {
-            return;
+        text(origin, &t!("Bossowie {b}   ·   Klucze {k}", "Bosses {b}   ·   Keys {k}", b = count(fights), k = count(keys)), 15.0, GOLD);
+        if !self.window {
+            text(origin + vec2(0.0, 18.0), tr("F8 lista   F9 róg   F10 zamknij"), 11.0, MUTED);
         }
         for (i, f) in self.watch.fights.iter().enumerate() {
             let at = origin + vec2(0.0, 44.0 + i as f32 * 17.0);
             mark(at + vec2(5.0, 0.0), fights[i]);
             // Kto stał na arenie, pokazujemy dopiero po wygranej, żeby nie psuć niespodzianki.
             let name = match (&f.stands, fights[i]) {
-                (Some(other), true) => format!("{} (był: {other})", f.name),
-                _ => f.name.to_string(),
+                (Some(other), true) => t!("{f} (był: {other})", "{f} (was: {other})", f = tr(f.name)),
+                _ => tr(f.name).to_string(),
             };
             text(at + vec2(16.0, 0.0), &name, 13.0, if fights[i] { TEXT } else { MUTED });
         }
         for (i, k) in self.watch.keys.iter().enumerate() {
             let at = origin + vec2(330.0, 44.0 + i as f32 * 17.0);
             mark(at + vec2(5.0, 0.0), keys[i]);
-            text(at + vec2(16.0, 0.0), k.name, 13.0, if keys[i] { TEXT } else { MUTED });
+            text(at + vec2(16.0, 0.0), tr(k.name), 13.0, if keys[i] { TEXT } else { MUTED });
         }
     }
 }
@@ -188,7 +189,7 @@ impl eframe::App for Overlay {
         ctx.request_repaint_after(Duration::from_millis(100));
         // Okno pojawia się po kilku klatkach i zabiera fokus: oddajemy go.
         self.frames = self.frames.saturating_add(1);
-        if self.frames < 20 && win::in_front(std::process::id()) {
+        if !self.window && self.frames < 20 && win::in_front(std::process::id()) {
             win::set_foreground(self.previous);
         }
         let (view, corner) = (self.view, self.corner);
@@ -202,7 +203,7 @@ impl eframe::App for Overlay {
                 ctx.send_viewport_cmd(egui::ViewportCommand::Close);
             }
         }
-        if tick || changed {
+        if (tick || changed) && !self.window {
             self.place(&ctx);
         }
         let size = self.size();
@@ -212,7 +213,9 @@ impl eframe::App for Overlay {
         }
         self.paint(root.painter(), root.max_rect());
         // Chowanie i pokazywanie to sama przezroczystość okna.
-        win::make_overlay(std::process::id(), if self.visible() { OPACITY } else { 0 });
+        if !self.window {
+            win::make_overlay(std::process::id(), if self.visible() { OPACITY } else { 0 });
+        }
         if let Some((path, frames)) = &mut self.shot {
             *frames += 1;
             ctx.request_repaint();
@@ -227,14 +230,16 @@ impl eframe::App for Overlay {
     }
 }
 
-/// `--overlay <folder gry> [--demo <plik.bmp> [full]]`
+/// `--overlay <folder gry> [--window] [--demo <plik.bmp> [full]]`
 pub fn run(args: &[String]) -> eframe::Result {
     let game_dir = PathBuf::from(args.first().map(String::as_str).unwrap_or_default());
     let demo = args.get(1).map(String::as_str) == Some("--demo");
     let always = args.iter().any(|a| a == "--always");
     let shot = demo.then(|| (PathBuf::from(args.get(2).map(String::as_str).unwrap_or("tracker.bmp")), 0));
+    let window = args.iter().any(|a| a == "--window");
     let previous = win::foreground();
-    if !demo && !win::single_instance("Local\\LarpDS1Tracker") {
+    let lock = if window { "Local\\LarpDS1TrackerObs" } else { "Local\\LarpDS1Tracker" };
+    if !demo && !win::single_instance(lock) {
         return Ok(());
     }
     let watch = match tracker::watch(&game_dir) {
@@ -244,18 +249,15 @@ pub fn run(args: &[String]) -> eframe::Result {
             return Ok(());
         }
     };
-    let options = eframe::NativeOptions {
-        viewport: egui::ViewportBuilder::default()
-            .with_inner_size([250.0, 46.0])
-            .with_decorations(false)
-            .with_always_on_top()
-            .with_mouse_passthrough(!demo)
-            .with_taskbar(false)
-            .with_active(false),
-        ..Default::default()
+    let viewport = egui::ViewportBuilder::default().with_inner_size([250.0, 46.0]);
+    let viewport = if window {
+        viewport.with_resizable(false)
+    } else {
+        viewport.with_decorations(false).with_always_on_top().with_mouse_passthrough(!demo).with_taskbar(false).with_active(false)
     };
+    let options = eframe::NativeOptions { viewport, ..Default::default() };
     eframe::run_native(
-        "DS1 Tracker",
+        if window { "DS1 Tracker (OBS)" } else { "DS1 Tracker" },
         options,
         Box::new(move |cc| {
             crate::style(&cc.egui_ctx);
@@ -271,12 +273,13 @@ pub fn run(args: &[String]) -> eframe::Result {
                 at: None,
                 sized: egui::Vec2::ZERO,
                 state: None,
-                view: if args_full() { View::Full } else { View::Small },
+                view: if window || args_full() { View::Full } else { View::Small },
                 corner: 0,
                 keys_held: [false; 3],
                 last_read: Instant::now() - Duration::from_secs(5),
                 demo,
                 always,
+                window,
                 shot,
             }))
         }),

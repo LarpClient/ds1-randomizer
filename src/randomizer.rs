@@ -1,6 +1,8 @@
 //! Silnik losowania. Czyta zawsze oryginalne pliki (z kopii zapasowej, jeśli istnieje).
 
 use crate::game::*;
+use crate::lang::tr;
+use crate::t;
 use crate::{formats::*, msb};
 use anyhow::{Context, Result, ensure};
 use serde::{Deserialize, Serialize};
@@ -73,6 +75,10 @@ pub struct Settings {
     pub souls_mult: u32,
 
     pub fix_effects: bool,
+    /// Po Azylu lądujesz przy innym ognisku.
+    pub random_start: bool,
+    /// Kupcy i kowale zamieniają się miejscami.
+    pub random_npcs: bool,
     /// Czarna lista: nazwy bossów, modele wrogów i numery broni.
     pub banned_bosses: BTreeSet<String>,
     pub banned_enemies: BTreeSet<String>,
@@ -115,6 +121,8 @@ impl Default for Settings {
             cheap_upgrades: false,
             souls_mult: 1,
             fix_effects: true,
+            random_start: false,
+            random_npcs: false,
             banned_bosses: BTreeSet::new(),
             banned_enemies: BTreeSet::new(),
             banned_weapons: BTreeSet::new(),
@@ -187,7 +195,7 @@ pub(crate) fn original(game: &Path, rel: &str) -> PathBuf {
 pub fn check_game(game: &Path) -> Result<()> {
     ensure!(
         game.join(PARAM_PATH).exists() && game.join(PARAMDEF_PATH).exists() && game.join("map/MapStudio").is_dir(),
-        "w tym folderze nie ma Dark Souls Remastered"
+        crate::lang::tr("w tym folderze nie ma Dark Souls Remastered")
     );
     Ok(())
 }
@@ -257,7 +265,7 @@ pub fn install(game: &Path, out: &Output) -> Result<()> {
 pub fn generate(s: &Settings) -> Result<Output> {
     let game = PathBuf::from(&s.game_dir);
     check_game(&game)?;
-    ensure!(!s.seed.trim().is_empty(), "seed jest pusty");
+    ensure!(!s.seed.trim().is_empty(), tr("seed jest pusty"));
     let mut out = Output::default();
     let _ = writeln!(out.spoiler, "Larp DS1 Randomizer, seed: {}", s.seed);
 
@@ -290,6 +298,12 @@ pub fn generate(s: &Settings) -> Result<Output> {
         extras(s, &mut p, &mut out)?;
         out.files.push((PARAM_PATH.into(), p.pack()?));
     }
+    if s.random_npcs {
+        crate::npcs::randomize(s, &game, &mut out)?;
+    }
+    if s.random_start {
+        crate::start::randomize(s, &game, &mut out)?;
+    }
     if s.fog {
         crate::fog::randomize(s, &game, &mut out)?;
     }
@@ -297,10 +311,10 @@ pub fn generate(s: &Settings) -> Result<Output> {
         let moves = std::mem::take(&mut out.moves);
         let added = crate::sfx::transfer(&game, &moves, &mut out)?;
         if added > 0 {
-            out.summary.push(format!("Dołożone pliki efektów: {added}"));
+            out.summary.push(t!("Dołożone pliki efektów: {added}", "Effect files added: {added}"));
         }
     }
-    ensure!(!out.files.is_empty(), "wszystko jest wyłączone, nie ma czego zmieniać");
+    ensure!(!out.files.is_empty(), tr("wszystko jest wyłączone, nie ma czego zmieniać"));
     Ok(out)
 }
 
@@ -584,7 +598,7 @@ fn items(s: &Settings, game: &Path, p: &mut Params, names: &Names, out: &mut Out
                 moved += (to != from) as usize;
             }
         }
-        out.summary.push(format!("Klucze przeniesione: {moved} z {}", key_spots.len()));
+        out.summary.push(t!("Klucze przeniesione: {moved} z {all}", "Keys moved: {moved} of {all}", all = key_spots.len()));
     }
 
     if s.loot {
@@ -595,12 +609,12 @@ fn items(s: &Settings, game: &Path, p: &mut Params, names: &Names, out: &mut Out
         for (&i, c) in free.iter().zip(contents) {
             now[i] = c;
         }
-        out.summary.push(format!("Znajdźki i nagrody potasowane: {}", free.len()));
+        out.summary.push(t!("Znajdźki i nagrody potasowane: {n}", "Pickups and rewards shuffled: {n}", n = free.len()));
     }
 
     let mut up = Rng::new(&s.seed, "upgrade");
     let mut ban = WeaponBan::new(s, p, names, "ban-weapons");
-    let _ = writeln!(out.spoiler, "\n== Przedmioty: co leży zamiast czego ==");
+    let _ = writeln!(out.spoiler, "\n== {} ==", tr("Przedmioty: co leży zamiast czego"));
     for (i, loc) in locs.iter().enumerate() {
         let mut content = locs[now[i]].content.clone();
         ban.apply(&mut content);
@@ -611,7 +625,7 @@ fn items(s: &Settings, game: &Path, p: &mut Params, names: &Names, out: &mut Out
             let _ = writeln!(
                 out.spoiler,
                 "[{}] {} -> {}",
-                loc.map.as_deref().unwrap_or("nagroda/NPC"),
+                loc.map.as_deref().unwrap_or(tr("nagroda/NPC")),
                 item_name(names, a.0, a.1),
                 item_name(names, b.0, b.1)
             );
@@ -636,7 +650,7 @@ fn items(s: &Settings, game: &Path, p: &mut Params, names: &Names, out: &mut Out
         for (&r, c) in rows.iter().zip(&contents) {
             write_content(p, r, c)?;
         }
-        out.summary.push(format!("Dropy wrogów potasowane: {}", rows.len()));
+        out.summary.push(t!("Dropy wrogów potasowane: {n}", "Enemy drops shuffled: {n}", n = rows.len()));
     }
     Ok(())
 }
@@ -686,7 +700,7 @@ fn shops(s: &Settings, p: &mut Params, out: &mut Output) -> Result<()> {
         }
         n += rows.len();
     }
-    out.summary.push(format!("Towary w sklepach potasowane: {n}"));
+    out.summary.push(t!("Towary w sklepach potasowane: {n}", "Shop goods shuffled: {n}"));
     Ok(())
 }
 
@@ -776,7 +790,7 @@ fn ban_weapons(s: &Settings, p: &mut Params, names: &Names, out: &mut Output) ->
             p.set(SHOP, row, "equipId", new as f64)?;
         }
     }
-    out.summary.push("Czarna lista broni zastosowana".into());
+    out.summary.push(tr("Czarna lista broni zastosowana").into());
     Ok(())
 }
 
@@ -895,7 +909,7 @@ fn classes(s: &Settings, p: &mut Params, names: &Names, out: &mut Output) -> Res
                 let new = rng.pick(&pool).unwrap_or(old);
                 p.set(CHARA, real, "equip_Spell_01", new as f64)?;
                 p.set(CHARA, preview, "equip_Spell_01", new as f64)?;
-                lines.push(format!("czar: {}", names.magic.get(&new).cloned().unwrap_or_default()));
+                lines.push(format!("{}: {}", tr("czar"), names.magic.get(&new).cloned().unwrap_or_default()));
             }
         }
 
@@ -919,7 +933,7 @@ fn classes(s: &Settings, p: &mut Params, names: &Names, out: &mut Output) -> Res
             p.set(LOT, lot, "lotItemId01", new as f64)?;
         }
     }
-    let _ = writeln!(out.spoiler, "\n== Klasy ==");
+    let _ = writeln!(out.spoiler, "\n== {} ==", tr("Klasy"));
     for (class, lines) in &out.classes {
         let _ = writeln!(out.spoiler, "{class}: {}", lines.join(", "));
     }
@@ -954,7 +968,7 @@ fn gifts(s: &Settings, p: &mut Params, names: &Names, out: &mut Output) -> Resul
         p.set(CHARA, row, "equip_Accessory01", ring as f64)?;
         out.gifts.push(text);
     }
-    let _ = writeln!(out.spoiler, "\n== Prezenty (w kolejności z menu) ==\n{}", out.gifts.join("\n"));
+    let _ = writeln!(out.spoiler, "\n== {} ==\n{}", tr("Prezenty (w kolejności z menu)"), out.gifts.join("\n"));
     Ok(())
 }
 
@@ -1008,18 +1022,18 @@ fn extras(s: &Settings, p: &mut Params, out: &mut Output) -> Result<()> {
         }
     }
     let on: Vec<&str> = [
-        (s.no_requirements, "bez wymagań"),
-        (s.weightless, "zerowa waga"),
-        (s.unbreakable, "niezniszczalne bronie"),
-        (s.cheap_upgrades, "tanie ulepszenia"),
-        (s.souls_mult > 1, "więcej dusz"),
+        (s.no_requirements, tr("bez wymagań")),
+        (s.weightless, tr("zerowa waga")),
+        (s.unbreakable, tr("niezniszczalne bronie")),
+        (s.cheap_upgrades, tr("tanie ulepszenia")),
+        (s.souls_mult > 1, tr("więcej dusz")),
     ]
     .iter()
     .filter(|x| x.0)
     .map(|x| x.1)
     .collect();
     if !on.is_empty() {
-        out.summary.push(format!("Dodatki: {}", on.join(", ")));
+        out.summary.push(t!("Dodatki: {list}", "Extras: {list}", list = on.join(", ")));
     }
     Ok(())
 }

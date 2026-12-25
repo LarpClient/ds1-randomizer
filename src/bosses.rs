@@ -100,7 +100,7 @@ pub fn assign(s: &Settings) -> Result<Vec<(usize, usize)>> {
     // Arena zakazanego bossa musi dostać kogoś innego, nawet spoza puli.
     let arenas_in: Vec<usize> = (0..BOSSES.len()).filter(|&i| in_pool(i) || banned(i)).collect();
     let donors: Vec<usize> = (0..BOSSES.len()).filter(|&i| in_pool(i) && !banned(i)).collect();
-    ensure!(!donors.is_empty(), "czarna lista wyklucza wszystkich bossów");
+    ensure!(!donors.is_empty(), crate::lang::tr("czarna lista wyklucza wszystkich bossów"));
     let strict = !arenas_in.iter().any(|&i| banned(i));
     let allowed = |arena: usize, donor: usize| {
         let (a, d) = (&BOSSES[arena], &BOSSES[donor]);
@@ -175,7 +175,7 @@ pub fn randomize(s: &Settings, game: &Path, mut params: Option<&mut Params>, out
         maps.push(d);
     }
 
-    let _ = writeln!(out.spoiler, "\n== Bossowie ==");
+    let _ = writeln!(out.spoiler, "\n== {} ==", crate::lang::tr("Bossowie"));
     for &(arena, donor) in &pairs {
         let (a, d) = (&BOSSES[arena], &BOSSES[donor]);
         for map in variants(a.map) {
@@ -224,7 +224,7 @@ pub fn randomize(s: &Settings, game: &Path, mut params: Option<&mut Params>, out
     // Numer skryptu walki bierzemy z parametrów AI, nie z numeru modelu.
     let goals = looks.iter().map(|l| source.get("NpcThinkParam", l.think, "battleGoalID")).collect::<Result<Vec<_>>>()?;
     ai_scripts(game, &pairs, &goals, out)?;
-    out.summary.push(format!("Bossowie zamienieni: {}", pairs.len()));
+    out.summary.push(crate::t!("Bossowie zamienieni: {n}", "Bosses swapped: {n}", n = pairs.len()));
     Ok(())
 }
 

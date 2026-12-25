@@ -1,5 +1,6 @@
 //! Narzędzia obok losowania: uruchamianie gry, kopie save'a i kod do udostępniania.
 
+use crate::lang::tr;
 use crate::randomizer::{BACKUP_DIR, Settings};
 use anyhow::{Context, Result, bail, ensure};
 use std::io::{Read, Write};
@@ -44,6 +45,12 @@ pub fn remember_applied(game: &Path, s: &Settings) -> Result<()> {
     Ok(())
 }
 
+/// Opcje, z którymi zrandomizowano grę.
+pub fn applied_settings(game: &Path) -> Option<Settings> {
+    let text = std::fs::read_to_string(game.join(BACKUP_DIR).join("applied.json")).ok()?;
+    serde_json::from_str::<Applied>(&text).ok().map(|a| a.settings)
+}
+
 /// `None`, gdy w grze jest dokładnie to, co ustawione w apce; inaczej powód.
 pub fn not_current(game: &Path, s: &Settings) -> Option<&'static str> {
     if !game.join(BACKUP_DIR).is_dir() {
@@ -61,7 +68,7 @@ pub fn not_current(game: &Path, s: &Settings) -> Option<&'static str> {
 }
 
 pub fn launch() -> Result<()> {
-    std::process::Command::new("explorer").arg(STEAM_APP).spawn().context("nie mogę uruchomić Steama")?;
+    std::process::Command::new("explorer").arg(STEAM_APP).spawn().context(tr("nie mogę uruchomić Steama"))?;
     Ok(())
 }
 
@@ -135,13 +142,13 @@ pub fn backup_save() -> Result<bool> {
 
 /// Przywraca najnowszą kopię, a obecny stan najpierw odkłada na bok.
 pub fn restore_save() -> Result<()> {
-    ensure!(!game_running(), "najpierw zamknij grę");
-    let save = save_dir().context("nie znalazłem folderu z zapisami")?;
+    ensure!(!game_running(), tr("najpierw zamknij grę"));
+    let save = save_dir().context(tr("nie znalazłem folderu z zapisami"))?;
     restore_from(&save, &save_backups())
 }
 
 fn restore_from(save: &Path, root: &Path) -> Result<()> {
-    let Some(latest) = backups(root, "save-").into_iter().next() else { bail!("nie ma jeszcze żadnej kopii") };
+    let Some(latest) = backups(root, "save-").into_iter().next() else { bail!(tr("nie ma jeszcze żadnej kopii")) };
     backup_from(save, root, "przed-przywroceniem-")?;
     copy_tree(&latest, save)?;
     Ok(())
@@ -170,12 +177,12 @@ pub fn share_code(s: &Settings) -> Result<String> {
 }
 
 pub fn read_code(code: &str, game_dir: &str) -> Result<Settings> {
-    let body = code.trim().strip_prefix(PREFIX).context("to nie jest kod z tej apki")?;
+    let body = code.trim().strip_prefix(PREFIX).context(tr("to nie jest kod z tej apki"))?;
     let values = body
         .bytes()
         .map(|c| ABC.iter().position(|&x| x == c).map(|p| p as u32))
         .collect::<Option<Vec<_>>>()
-        .context("kod jest uszkodzony")?;
+        .context(tr("kod jest uszkodzony"))?;
     let mut data = Vec::new();
     for chunk in values.chunks(4) {
         let n = (0..4).fold(0u32, |n, i| n << 6 | *chunk.get(i).unwrap_or(&0));
@@ -183,8 +190,8 @@ pub fn read_code(code: &str, game_dir: &str) -> Result<Settings> {
     }
     let mut json = Vec::new();
     // Limit, żeby cudzy kod nie mógł rozpakować się do gigantycznych danych.
-    flate2::read::DeflateDecoder::new(&data[..]).take(100_000).read_to_end(&mut json).context("kod jest uszkodzony")?;
-    let mut s: Settings = serde_json::from_slice(&json).context("kod jest uszkodzony albo z innej wersji")?;
+    flate2::read::DeflateDecoder::new(&data[..]).take(100_000).read_to_end(&mut json).context(tr("kod jest uszkodzony"))?;
+    let mut s: Settings = serde_json::from_slice(&json).context(tr("kod jest uszkodzony albo z innej wersji"))?;
     s.game_dir = game_dir.to_string();
     Ok(s)
 }

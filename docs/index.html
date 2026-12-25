@@ -29,11 +29,12 @@
   <header class="top">
     <a href="#start" class="brand">Larp Randomizer</a>
     <nav>
-      <a href="#przedmioty">Przedmioty</a>
-      <a href="#bossowie">Bossowie</a>
-      <a href="#mgly">Mgły</a>
-      <a href="#pobierz">Pobierz</a>
+      <a href="#przedmioty" data-en="Items">Przedmioty</a>
+      <a href="#bossowie" data-en="Bosses">Bossowie</a>
+      <a href="#mgly" data-en="Fog gates">Mgły</a>
+      <a href="#pobierz" data-en="Download">Pobierz</a>
       <a href="https://github.com/LarpClient/ds1-randomizer">GitHub</a>
+      <button type="button" id="lang" aria-label="Zmień język / change language">EN</button>
     </nav>
   </header>
 
@@ -41,100 +42,104 @@
     <section id="start" class="hero" data-station="0">
       <div class="panel center">
         <p class="kicker">Dark Souls Remastered</p>
-        <h1><span>Nic nie leży</span><span>tam, gdzie leżało</span></h1>
-        <p class="lead">Randomizer przedmiotów, wrogów, bossów i mgieł. Jeden plik, jeden przycisk, nowa gra.</p>
+        <h1 data-en="&lt;span>Nothing lies&lt;/span>&lt;span>where it used to&lt;/span>"><span>Nic nie leży</span><span>tam, gdzie leżało</span></h1>
+        <p class="lead" data-en="A randomizer for items, enemies, bosses and fog gates. One file, one button, a new game.">Randomizer przedmiotów, wrogów, bossów i mgieł. Jeden plik, jeden przycisk, nowa gra.</p>
         <div class="actions">
-          <a class="btn primary" href="https://github.com/LarpClient/ds1-randomizer/releases/latest/download/DS1-Randomizer.exe">Pobierz exe</a>
-          <a class="btn" href="#przedmioty">Zejdź niżej</a>
+          <a class="btn primary" href="https://github.com/LarpClient/ds1-randomizer/releases/latest/download/DS1-Randomizer.exe" data-en="Download exe">Pobierz exe</a>
+          <a class="btn" href="#przedmioty" data-en="Go deeper">Zejdź niżej</a>
         </div>
-        <p class="hint">Windows · Steam · 7 MB · bez instalacji</p>
+        <p class="hint" data-en="Windows · Steam · 7 MB · no install">Windows · Steam · 7 MB · bez instalacji</p>
       </div>
     </section>
 
     <section id="przedmioty" data-station="1">
       <div class="panel left">
-        <p class="kicker">I. Łupy</p>
-        <h2>Każda skrzynia to loteria</h2>
-        <p>Znajdźki, nagrody, sklepy i klucze zmieniają miejsca. Klasy zaczynają z losowym orężem, a logika pilnuje, żeby grę dało się przejść.</p>
+        <p class="kicker" data-en="I. Loot">I. Łupy</p>
+        <h2 data-en="Every chest is a lottery">Każda skrzynia to loteria</h2>
+        <p data-en="Pickups, rewards, shops and keys move around. Classes start with random gear, and the logic keeps the game beatable.">Znajdźki, nagrody, sklepy i klucze zmieniają miejsca. Klasy zaczynają z losowym orężem, a logika pilnuje, żeby grę dało się przejść.</p>
         <ul>
-          <li>Klucze na miejscu, między sobą albo gdziekolwiek</li>
-          <li>Losowe klasy, czary i starting gifty</li>
-          <li>Broń wypadająca od razu z plusem</li>
-          <li>Brak wymagań, light roll, niezniszczalny oręż</li>
+          <li data-en="Keys in place, among themselves or anywhere">Klucze na miejscu, między sobą albo gdziekolwiek</li>
+          <li data-en="Random classes, spells and starting gifts">Losowe klasy, czary i starting gifty</li>
+          <li data-en="Weapons that drop already upgraded">Broń wypadająca od razu z plusem</li>
+          <li data-en="No requirements, light roll, unbreakable weapons">Brak wymagań, light roll, niezniszczalny oręż</li>
         </ul>
       </div>
     </section>
 
     <section id="wrogowie" data-station="2">
       <div class="panel right">
-        <p class="kicker">II. Potwory</p>
-        <h2>Nie ufaj żadnemu korytarzowi</h2>
-        <p>Zwykli przeciwnicy przychodzą z całej gry. Skalowanie dobiera ich z obszarów o podobnej trudności, a duzi nie pchają się w ciasne przejścia.</p>
+        <p class="kicker" data-en="II. Monsters">II. Potwory</p>
+        <h2 data-en="Trust no corridor">Nie ufaj żadnemu korytarzowi</h2>
+        <p data-en="Regular enemies come from the whole game. Scaling picks them from areas of similar difficulty, and big ones stay out of tight passages.">Zwykli przeciwnicy przychodzą z całej gry. Skalowanie dobiera ich z obszarów o podobnej trudności, a duzi nie pchają się w ciasne przejścia.</p>
         <ul>
-          <li>Zwykli mieszają się tylko ze zwykłymi</li>
-          <li>Czarna lista wrogów, których masz dość</li>
-          <li>Także mieszkańcy DLC</li>
+          <li data-en="Regular enemies only mix with regular ones">Zwykli mieszają się tylko ze zwykłymi</li>
+          <li data-en="A blacklist for enemies you are sick of">Czarna lista wrogów, których masz dość</li>
+          <li data-en="DLC residents too">Także mieszkańcy DLC</li>
         </ul>
       </div>
     </section>
 
     <section id="bossowie" data-station="3">
       <div class="panel left">
-        <p class="kicker">III. Panowie aren</p>
-        <h2>Kto dziś czeka za mgłą?</h2>
-        <p>Do 25 walk zamienia się arenami, z atakami i imieniem na pasku życia. Sprawdź, jak mógłby wyglądać twój początek:</p>
+        <p class="kicker" data-en="III. Masters of the arenas">III. Panowie aren</p>
+        <h2 data-en="Who waits behind the fog today?">Kto dziś czeka za mgłą?</h2>
+        <p data-en="Up to 25 fights swap arenas, with their attacks and names on the health bar. See how your start could look:">Do 25 walk zamienia się arenami, z atakami i imieniem na pasku życia. Sprawdź, jak mógłby wyglądać twój początek:</p>
         <div class="roll">
           <dl id="rolls">
-            <div><dt>Azyl</dt><dd>Asylum Demon</dd></div>
-            <div><dt>Most w Burgu</dt><dd>Taurus Demon</dd></div>
+            <div><dt data-en="Asylum">Azyl</dt><dd>Asylum Demon</dd></div>
+            <div><dt data-en="Burg bridge">Most w Burgu</dt><dd>Taurus Demon</dd></div>
             <div><dt>Sen's Fortress</dt><dd>Iron Golem</dd></div>
-            <div><dt>Piec Pierwszego Płomienia</dt><dd>Gwyn</dd></div>
+            <div><dt data-en="Kiln of the First Flame">Piec Pierwszego Płomienia</dt><dd>Gwyn</dd></div>
           </dl>
-          <button type="button" class="btn" id="roll">Rzuć kośćmi</button>
+          <button type="button" class="btn" id="roll" data-en="Roll the dice">Rzuć kośćmi</button>
         </div>
       </div>
     </section>
 
     <section id="mgly" data-station="4">
       <div class="panel right">
-        <p class="kicker">IV. Mgła</p>
-        <h2>Wejdź i zobacz, gdzie wyjdziesz</h2>
-        <p>Białe mgły łączą się w pary. Przechodzisz przez jedną i wynurzasz się przy drugiej, na drugim końcu świata. Bezpiecznik dba, żebyś nie utknął.</p>
+        <p class="kicker" data-en="IV. Fog">IV. Mgła</p>
+        <h2 data-en="Walk in and see where you come out">Wejdź i zobacz, gdzie wyjdziesz</h2>
+        <p data-en="White fog gates are paired. Walk through one and come out of the other, across the world. A safety keeps you from getting stuck.">Białe mgły łączą się w pary. Przechodzisz przez jedną i wynurzasz się przy drugiej, na drugim końcu świata. Bezpiecznik dba, żebyś nie utknął.</p>
       </div>
     </section>
 
     <section id="narzedzia" class="tools" data-station="5">
       <div class="panel wide">
-        <p class="kicker">V. Ekwipunek</p>
-        <h2>Wszystko pod ręką</h2>
+        <p class="kicker" data-en="V. Inventory">V. Ekwipunek</p>
+        <h2 data-en="Everything at hand">Wszystko pod ręką</h2>
         <div class="cards">
-          <article><h3>Tracker w grze</h3><p>Nakładka sama odhacza pokonanych bossów i znalezione klucze.</p></article>
-          <article><h3>Seedy i kody</h3><p>Wyślij kumplowi jeden napis i grajcie w to samo.</p></article>
-          <article><h3>Kopie save'ów</h3><p>Przed każdą randomizacją zapis trafia w bezpieczne miejsce.</p></article>
-          <article><h3>Podpowiedzi</h3><p>Zgubiłeś klucz? Najpierw obszar, dokładne miejsce dopiero na życzenie.</p></article>
+          <article><h3 data-en="In-game tracker">Tracker w grze</h3><p data-en="An overlay that ticks off beaten bosses and found keys.">Nakładka sama odhacza pokonanych bossów i znalezione klucze.</p></article>
+          <article><h3 data-en="Seeds and codes">Seedy i kody</h3><p data-en="Send a friend one string and play the same game.">Wyślij kumplowi jeden napis i grajcie w to samo.</p></article>
+          <article><h3 data-en="Save backups">Kopie save'ów</h3><p data-en="Your save is copied somewhere safe before every randomization.">Przed każdą randomizacją zapis trafia w bezpieczne miejsce.</p></article>
+          <article><h3 data-en="Hints">Podpowiedzi</h3><p data-en="Lost a key? First the area, the exact spot only if you ask.">Zgubiłeś klucz? Najpierw obszar, dokładne miejsce dopiero na życzenie.</p></article>
+          <article><h3 data-en="Progression path">Ścieżka przejścia</h3><p data-en="The order of keys and bosses, revealed step by step.">Kolejność kluczy i bossów, odsłaniana po kroku.</p></article>
+          <article><h3 data-en="New start and merchants">Nowy start i kupcy</h3><p data-en="Another bonfire after the Asylum, smiths and merchants in new places.">Inne ognisko po Azylu, a kowale i kupcy w nowych miejscach.</p></article>
+          <article><h3 data-en="For streamers">Dla streamerów</h3><p data-en="The tracker in its own window, ready for OBS.">Tracker w osobnym oknie, gotowy do OBS.</p></article>
+          <article><h3 data-en="Updates">Aktualizacje</h3><p data-en="The app spots a new version and downloads it in one click.">Apka sama widzi nową wersję i pobiera ją jednym kliknięciem.</p></article>
         </div>
         <div class="shots">
-          <figure><img src="items.png" alt="Okno randomizera z opcjami przedmiotów" loading="lazy" width="940" height="900"><figcaption>Przedmioty i klasy</figcaption></figure>
-          <figure><img src="enemies.png" alt="Okno randomizera z opcjami wrogów i bossów" loading="lazy" width="940" height="900"><figcaption>Wrogowie i bossowie</figcaption></figure>
+          <figure><img src="items.png" alt="Okno randomizera z opcjami przedmiotów" loading="lazy" width="940" height="900"><figcaption data-en="Items and classes">Przedmioty i klasy</figcaption></figure>
+          <figure><img src="enemies.png" alt="Okno randomizera z opcjami wrogów i bossów" loading="lazy" width="940" height="900"><figcaption data-en="Enemies and bosses">Wrogowie i bossowie</figcaption></figure>
         </div>
       </div>
     </section>
 
     <section id="pobierz" class="final" data-station="6">
       <div class="panel center">
-        <p class="kicker">Rozpal ognisko</p>
-        <h2>Trzy kroki i grasz</h2>
+        <p class="kicker" data-en="Light the bonfire">Rozpal ognisko</p>
+        <h2 data-en="Three steps and you play">Trzy kroki i grasz</h2>
         <ol class="steps">
-          <li><b>Pobierz</b><span>jeden plik exe</span></li>
-          <li><b>Randomizuj</b><span>preset albo własne opcje</span></li>
-          <li><b>Graj</b><span>nowa postać, tryb offline</span></li>
+          <li><b data-en="Download">Pobierz</b><span data-en="a single exe">jeden plik exe</span></li>
+          <li><b data-en="Randomize">Randomizuj</b><span data-en="a preset or your own options">preset albo własne opcje</span></li>
+          <li><b data-en="Play">Graj</b><span data-en="new character, offline mode">nowa postać, tryb offline</span></li>
         </ol>
         <div class="actions">
-          <a class="btn primary" href="https://github.com/LarpClient/ds1-randomizer/releases/latest/download/DS1-Randomizer.exe">Pobierz exe</a>
-          <a class="btn" href="https://github.com/LarpClient/ds1-randomizer">Kod na GitHubie</a>
+          <a class="btn primary" href="https://github.com/LarpClient/ds1-randomizer/releases/latest/download/DS1-Randomizer.exe" data-en="Download exe">Pobierz exe</a>
+          <a class="btn" href="https://github.com/LarpClient/ds1-randomizer" data-en="Code on GitHub">Kod na GitHubie</a>
         </div>
-        <p class="hint">Wersja wczesna. Graj tylko offline, bo za zmienione pliki grozi ban. Potrzebujesz własnej kopii gry.</p>
-        <p class="legal">Nieoficjalny projekt fanowski, niezwiązany z FromSoftware ani Bandai Namco. Postacie 3D na tej stronie są oryginalne.</p>
+        <p class="hint" data-en="Early version. Play offline only, changed files can get you banned. You need your own copy of the game.">Wersja wczesna. Graj tylko offline, bo za zmienione pliki grozi ban. Potrzebujesz własnej kopii gry.</p>
+        <p class="legal" data-en="An unofficial fan project, not affiliated with FromSoftware or Bandai Namco. The 3D characters on this page are original.">Nieoficjalny projekt fanowski, niezwiązany z FromSoftware ani Bandai Namco. Postacie 3D na tej stronie są oryginalne.</p>
       </div>
     </section>
   </main>

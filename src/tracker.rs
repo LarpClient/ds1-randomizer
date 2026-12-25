@@ -156,7 +156,7 @@ pub fn watch(game: &Path) -> Result<Watch> {
                 stands.push(other.name);
             }
         }
-        fights.push(Fight { name, flag, stands: (!stands.is_empty()).then(|| stands.join(" i ")) });
+        fights.push(Fight { name, flag, stands: (!stands.is_empty()).then(|| stands.join(crate::lang::tr(" i "))) });
     }
     Ok(Watch { fights, keys })
 }
