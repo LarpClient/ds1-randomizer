@@ -26,20 +26,13 @@ const ASYLUM: &str = "event/m18_01_00_00.emevd.dcx";
 /// Zdarzenie odlotu z Azylu.
 const DEPARTURE: i32 = 11810000;
 const FIRELINK: i32 = 522;
-const EVENT_SPAWN: i32 = 8;
 
 /// Pozycja i obrót punktu odrodzenia.
 pub fn spawn_point(d: &[u8], entity: i32) -> Option<([f32; 3], f32)> {
-    let sections = msb::sections(d);
-    sections[1].iter().find_map(|&e| {
-        let base = e + u32le(d, e + 0x10) as usize;
-        if i32le(d, e + 8) != EVENT_SPAWN || i32le(d, base + 8) != entity {
-            return None;
-        }
-        let region = *sections[2].get(u32le(d, e + u32le(d, e + 0x14) as usize) as usize)?;
-        let f = |o: usize| f32::from_bits(u32le(d, region + o));
-        Some(([f(0x10), f(0x14), f(0x18)], f(0x20)))
-    })
+    let (_, region) = msb::spawn_events(d).into_iter().find(|s| s.0 == entity)?;
+    let region = *msb::sections(d)[2].get(region)?;
+    let f = |o: usize| f32::from_bits(u32le(d, region + o));
+    Some(([f(0x10), f(0x14), f(0x18)], f(0x20)))
 }
 
 /// Zamienia lot do Firelink na przeniesienie do punktu `spawn` w mapie `area`
@@ -89,7 +82,7 @@ pub fn randomize(s: &Settings, game: &Path, out: &mut Output) -> Result<()> {
         }
         let data = current(game, out, &rel)?;
         let (at, yaw) = spawn_point(&data, place.bonfire).context("nie znalazłem ogniska na mapie")?;
-        let data = crate::fog::add_spawn(&data, spawn, at, yaw)?;
+        let data = msb::add_spawn(&data, spawn, [at[0], at[1] + 0.1, at[2]], yaw);
         put(out, &rel, data);
     }
     let raw = current(game, out, ASYLUM)?;

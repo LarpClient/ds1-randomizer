@@ -73,6 +73,7 @@ fn main() -> anyhow::Result<()> {
             for &e in &msb::sections(d)[2] {
                 used.insert(i32le(d, e + u32le(d, e + 0x34) as usize));
             }
+            used.extend(msb::spawn_events(d).iter().map(|s| s.0));
         }
     }
 
@@ -96,21 +97,35 @@ fn main() -> anyhow::Result<()> {
         // Punkty lądowania: id -> mapa.
         let mut spawns = BTreeMap::new();
         for (rel, d) in now.iter().filter(|(r, d)| r.ends_with(".msb") && before[*r] != **d) {
-            let [_, _, _, parts] = msb::sections(d);
-            let [_, _, _, old] = msb::sections(&before[rel]);
+            // Tylko zdarzenia SpawnPoint (typ 8): na nie przenosi 2003:14.
+            let [_, _, regions, _] = msb::sections(d);
+            let old = msb::spawn_events(&before[rel]).len();
             let mut names = BTreeSet::new();
-            for &e in &parts {
-                if !names.insert(msb::entry_name(d, e)) && i32le(d, e + 4) == msb::PART_PLAYER {
-                    problems.push(format!("{n}: podwójna nazwa {} w {rel}", msb::entry_name(d, e)));
+            for &e in &regions {
+                let name = msb::entry_name(d, e);
+                if name.starts_with("larp_") && !names.insert(name.clone()) {
+                    problems.push(format!("{n}: podwójna nazwa {name} w {rel}"));
                 }
             }
-            for &e in &parts[old.len()..] {
-                let id = i32le(d, e + u32le(d, e + 0x58) as usize);
+            let mut here = BTreeSet::new();
+            for &(id, region) in &msb::spawn_events(d)[old..] {
                 if used.contains(&id) {
                     problems.push(format!("{n}: numer punktu {id} już zajęty"));
                 }
-                if spawns.insert((id, rel[15..17].to_string(), rel[18..20].to_string()), rel.clone()).is_some() && !rel.ends_with("m12_00_00_01.msb") {
+                if !regions.get(region).is_some_and(|&e| msb::entry_name(d, e) == format!("larp_region_{id}")) {
+                    problems.push(format!("{n}: punkt {id} wskazuje zły region w {rel}"));
+                }
+                if !here.insert(id) {
                     problems.push(format!("{n}: powtórzony punkt {id} w {rel}"));
+                }
+                spawns.insert((id, rel[15..17].to_string(), rel[18..20].to_string()), rel.clone());
+            }
+            // Oba warianty Darkroot muszą mieć te same punkty.
+            if rel.ends_with("m12_00_00_00.msb") {
+                let other = &now["map/MapStudio/m12_00_00_01.msb"];
+                let there: BTreeSet<i32> = msb::spawn_events(other).iter().map(|s| s.0).collect();
+                if !here.iter().all(|id| there.contains(id)) {
+                    problems.push(format!("{n}: brak punktów w m12_00_00_01"));
                 }
             }
         }
@@ -159,7 +174,7 @@ fn main() -> anyhow::Result<()> {
                 }
             }
         }
-        if teleports != out.fogs.len() * 4 || spawns.len() < out.fogs.len() * 4 {
+        if teleports != out.fogs.len() * 4 || spawns.len() != out.fogs.len() * 4 {
             problems.push(format!("{n}: teleportów {teleports}, punktów {}, par {}", spawns.len(), out.fogs.len()));
         }
         if n == 0 {

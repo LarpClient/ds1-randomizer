@@ -51,6 +51,8 @@ fn main() -> anyhow::Result<()> {
             enemies_everywhere: n % 4 != 3,
             easy_bosses: n % 3 != 0,
             all_bosses: n % 5 != 4,
+            fog: n % 2 == 0,
+            random_start: n % 2 == 1 || n == 0,
             ..Default::default()
         };
         s.banned_bosses = ["Manus", "Black Dragon Kalameet", "Capra Demon", "Gravelord Nito"].map(String::from).into();
@@ -67,6 +69,29 @@ fn main() -> anyhow::Result<()> {
         let now = snapshot(&work);
         let p = Params::load(&work.join(PARAM_PATH), &work)?;
 
+        // Każdy nowy cel przeniesienia (2003:14) ma na mapie zdarzenie SpawnPoint (typ 8).
+        let mut warps = 0;
+        for (rel, d) in now.iter().filter(|(r, d)| r.ends_with(".emevd.dcx") && before[*r] != **d) {
+            let targets = |raw: &[u8]| -> anyhow::Result<BTreeSet<(u8, u8, i32)>> {
+                Ok(msb::event_instances(&dcx_decompress(raw)?)
+                    .iter()
+                    .flatten()
+                    .filter(|x| (x.0, x.1) == (2003, 14) && x.2.len() >= 8)
+                    .map(|x| (x.2[0], x.2[1], i32le(&x.2, 4)))
+                    .collect())
+            };
+            let old = targets(&before[rel])?;
+            for &(area, block, id) in targets(d)?.difference(&old) {
+                warps += 1;
+                let map = format!("map/MapStudio/m{area:02}_{block:02}_00_00.msb");
+                if !now.get(&map).is_some_and(|m| msb::spawn_events(m).iter().any(|s| s.0 == id)) {
+                    problems.push(format!("{n}: {rel}: brak punktu odrodzenia {id} w {map}"));
+                }
+            }
+        }
+        if (s.fog || s.random_start) && warps == 0 {
+            problems.push(format!("{n}: brak przeniesień"));
+        }
         // Zakazani bossowie nie stoją na żadnej arenie.
         for arena in &BOSSES {
             let rel = format!("map/MapStudio/{}.msb", arena.map);

@@ -5,6 +5,8 @@ use crate::formats::{cstr, i32le, u32le};
 pub const PART_ENEMY: i32 = 2;
 pub const EVENT_TREASURE: i32 = 4;
 pub const PART_PLAYER: i32 = 4;
+pub const EVENT_SPAWN: i32 = 8;
+const REGION_BOX: i32 = 5;
 
 /// Początki wpisów czterech sekcji: modele, zdarzenia, punkty, części.
 pub fn sections(d: &[u8]) -> [Vec<usize>; 4] {
@@ -20,6 +22,67 @@ pub fn sections(d: &[u8]) -> [Vec<usize>; 4] {
 
 pub fn entry_name(d: &[u8], entry: usize) -> String {
     cstr(d, entry + u32le(d, entry) as usize)
+}
+
+fn words(out: &mut Vec<u8>, v: &[u32]) {
+    for x in v {
+        out.extend(x.to_le_bytes());
+    }
+}
+
+/// Nazwa zakończona zerem i dopełniona do 4 bajtów.
+fn padded(n: &str) -> Vec<u8> {
+    let mut v = n.as_bytes().to_vec();
+    v.resize((v.len() + 1).next_multiple_of(4), 0);
+    v
+}
+
+/// Dopisuje region (punkt albo pudełko o podanych wymiarach); zwraca jego indeks.
+pub fn add_region(d: &[u8], name: &str, entity: i32, at: [f32; 3], yaw: f32, size: Option<[f32; 3]>) -> (Vec<u8>, usize) {
+    let index = sections(d)[2].len();
+    let label = padded(name);
+    let a = 0x3C + label.len();
+    let (shape, data) = (a + 8, a + 8 + if size.is_some() { 12 } else { 0 });
+    let mut e = Vec::new();
+    words(&mut e, &[0x3C, 0, index as u32, if size.is_some() { REGION_BOX as u32 } else { 0 }]);
+    words(&mut e, &[at[0], at[1], at[2], 0.0, yaw, 0.0].map(f32::to_bits));
+    words(&mut e, &[a as u32, a as u32 + 4, if size.is_some() { shape as u32 } else { 0 }, data as u32, 0]);
+    e.extend(label);
+    words(&mut e, &[0, 0]);
+    if let Some(s) = size {
+        words(&mut e, &s.map(f32::to_bits));
+    }
+    words(&mut e, &[entity as u32]);
+    (add_entry(d, 2, &e), index)
+}
+
+/// Punkt, na który przenosi instrukcja 2003:14: zdarzenie SpawnPoint z własnym
+/// regionem. Sam punkt startu gracza w częściach daje po przeniesieniu szarą pustkę.
+pub fn add_spawn(d: &[u8], entity: i32, at: [f32; 3], yaw: f32) -> Vec<u8> {
+    let (d, region) = add_region(d, &format!("larp_region_{entity}"), -1, at, yaw, None);
+    let events = &sections(&d)[1];
+    let same = events.iter().filter(|&&e| i32le(&d, e + 8) == EVENT_SPAWN).count();
+    let label = padded(&format!("larp_spawn_{entity}"));
+    let base = 0x1C + label.len();
+    let mut e = Vec::new();
+    words(&mut e, &[0x1C, events.len() as u32, EVENT_SPAWN as u32, same as u32, base as u32, base as u32 + 16, 0]);
+    e.extend(label);
+    words(&mut e, &[u32::MAX, u32::MAX, entity as u32, 0]);
+    words(&mut e, &[region as u32, 0, 0, 0]);
+    add_entry(&d, 1, &e)
+}
+
+/// Identyfikatory punktów odrodzenia na mapie i indeksy ich regionów.
+pub fn spawn_events(d: &[u8]) -> Vec<(i32, usize)> {
+    sections(d)[1]
+        .iter()
+        .filter(|&&e| i32le(d, e + 8) == EVENT_SPAWN)
+        .map(|&e| {
+            let base = e + u32le(d, e + 0x10) as usize;
+            let data = e + u32le(d, e + 0x14) as usize;
+            (i32le(d, base + 8), u32le(d, data) as usize)
+        })
+        .collect()
 }
 
 /// Identyfikatory lotów przypisanych do skarbów na mapie.

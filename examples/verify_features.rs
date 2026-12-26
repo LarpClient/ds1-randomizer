@@ -155,14 +155,11 @@ fn main() -> anyhow::Result<()> {
         for map in place.maps {
             let d = &now[&format!("map/MapStudio/{map}.msb")];
             let (at, _) = start::spawn_point(d, place.bonfire).expect("ognisko");
-            let spawn = msb::sections(d)[3].iter().copied().find(|&e| {
-                i32le(d, e + 4) == msb::PART_PLAYER && i32le(d, e + u32le(d, e + 0x58) as usize) == args[1]
-            });
-            let near = spawn.is_some_and(|e| {
-                (0..3).all(|k| (f32::from_bits(u32le(d, e + 0x14 + k * 4)) - at[k]).abs() < 0.5)
-            });
+            // Cel przeniesienia musi być zdarzeniem SpawnPoint (typ 8) z regionem.
+            let near = start::spawn_point(d, args[1])
+                .is_some_and(|(to, _)| (0..3).all(|k| (to[k] - at[k]).abs() < 0.5));
             if !near {
-                problems.push(format!("{n}: brak punktu startu {} na {map}", args[1]));
+                problems.push(format!("{n}: brak punktu odrodzenia {} na {map}", args[1]));
             }
         }
 

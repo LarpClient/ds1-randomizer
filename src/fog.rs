@@ -221,28 +221,6 @@ fn rewrite(mut d: Vec<u8>, changes: &[(&Fog, Vec<Instruction>)]) -> Vec<u8> {
     d
 }
 
-/// Dodaje na mapie punkt startu gracza, kopiując istniejący.
-pub(crate) fn add_spawn(d: &[u8], id: i32, at: [f32; 3], yaw: f32) -> Result<Vec<u8>> {
-    let parts = msb::sections(d)[3].clone();
-    let players: Vec<usize> = parts.iter().copied().filter(|&e| i32le(d, e + 4) == msb::PART_PLAYER).collect();
-    let &template = players.first().context("mapa bez punktu startu gracza")?;
-    let end = parts.iter().copied().filter(|&e| e > template).min().unwrap_or(d.len());
-    let mut entry = d[template..end].to_vec();
-    entry[8..12].copy_from_slice(&(players.len() as u32).to_le_bytes());
-    for (i, v) in [at[0], at[1] + 0.1, at[2], 0.0, yaw, 0.0].into_iter().enumerate() {
-        entry[0x14 + i * 4..0x18 + i * 4].copy_from_slice(&v.to_le_bytes());
-    }
-    let base = u32le(&entry, 0x58) as usize;
-    entry[base..base + 4].copy_from_slice(&id.to_le_bytes());
-    // Nazwy części muszą być różne: podmieniamy cztery ostatnie cyfry.
-    let name = u32le(&entry, 0) as usize;
-    let len = entry[name..].iter().position(|&b| b == 0).context("zła nazwa")?;
-    ensure!(len >= 4, "za krótka nazwa punktu startu");
-    let digits = format!("{:04}", 9000 + id % 1000 - 800);
-    entry[name + len - 4..name + len].copy_from_slice(digits.as_bytes());
-    Ok(msb::add_entry(d, 3, &entry))
-}
-
 pub fn randomize(s: &Settings, game: &Path, out: &mut Output) -> Result<()> {
     let fogs = find_fogs(game, out)?;
     ensure!(fogs.len() >= 2, "nie znalazłem mgieł (pliki zmienione przez inny mod?)");
@@ -276,7 +254,7 @@ pub fn randomize(s: &Settings, game: &Path, out: &mut Output) -> Result<()> {
                     let (to, from) = (fog.sides[side], fog.sides[1 - side]);
                     // Po wyjściu patrzymy w stronę od mgły.
                     let yaw = (to[0] - from[0]).atan2(to[2] - from[2]).to_degrees();
-                    data = add_spawn(&data, fog.spawn(side), to, yaw)?;
+                    data = msb::add_spawn(&data, fog.spawn(side), [to[0], to[1] + 0.1, to[2]], yaw);
                 }
             }
             put(out, &rel, data);
